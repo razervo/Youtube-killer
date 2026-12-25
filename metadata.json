@@ -1,0 +1,6 @@
+{
+  "name": "MediaConverter",
+  "description": "Standalone native Android Kotlin & Jetpack Compose Video & Playlist Downloader and Media Converter project with interactive Material 3 preview and Gradle project exporter.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
