@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tubebify — Download for Android</title>
+    <meta name="description" content="Direct signed Android APK downloads for Tubebify — video, playlist, and Spotify track converter." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+    <style>
+      :root {
+        --bg: #09090b;
+        --surface: #111114;
+        --surface-alt: #1a1a1f;
+        --border: #27272e;
+        --gold: #d4af6a;
+        --gold-bright: #f0d9a8;
+        --ink: #f4f3ef;
+        --muted: #9c9a93;
+        --espresso: #141008;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "DM Sans", system-ui, sans-serif;
+        line-height: 1.55;
+      }
+      .wrap {
+        max-width: 780px;
+        margin: 0 auto;
+        padding: 48px 20px 64px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        margin-bottom: 36px;
+      }
+      .brand {
+        font-family: "Plus Jakarta Sans", sans-serif;
+        font-size: 26px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+      h1 {
+        font-family: "Plus Jakarta Sans", sans-serif;
+        font-size: clamp(28px, 5vw, 42px);
+        line-height: 1.15;
+        margin: 0 0 12px;
+        letter-spacing: -0.03em;
+      }
+      .lead {
+        color: var(--muted);
+        margin: 0 0 28px;
+        max-width: 56ch;
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 22px;
+        margin-bottom: 18px;
+      }
+      .primary-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        background: var(--gold);
+        color: var(--espresso);
+        font-weight: 600;
+        text-decoration: none;
+        padding: 13px 22px;
+        border-radius: 999px;
+        font-size: 14px;
+        transition: background 0.15s ease;
+      }
+      .primary-btn:hover { background: var(--gold-bright); }
+      .meta {
+        font-family: "JetBrains Mono", monospace;
+        font-size: 12px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .abi-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 14px 0;
+        border-top: 1px solid var(--border);
+      }
+      .abi-row:first-of-type { border-top: 0; padding-top: 6px; }
+      .abi-link {
+        color: var(--gold);
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .abi-link:hover { text-decoration: underline; }
+      .sha {
+        display: block;
+        margin-top: 4px;
+        font-family: "JetBrains Mono", monospace;
+        font-size: 11px;
+        color: var(--muted);
+        word-break: break-all;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <svg width="40" height="40" viewBox="0 0 108 108" fill="none" aria-hidden="true">
+          <rect width="108" height="108" rx="26" fill="#141316" stroke="#D4AF6A" stroke-opacity="0.35" stroke-width="2" />
+          <path d="M38 34C38 31.2 41 29.5 43.4 30.9L73 48.2C75.4 49.6 75.4 53.1 73 54.5L43.4 71.8C41 73.2 38 71.5 38 68.7Z" stroke="url(#g)" stroke-width="4.5" stroke-linejoin="round" />
+          <path d="M48 47V55.5M55 43V59.5M62 48.5V54" stroke="#F0D9A8" stroke-width="3.5" stroke-linecap="round" />
+          <path d="M37 79H71" stroke="#D4AF6A" stroke-width="3.2" stroke-linecap="round" />
+          <defs>
+            <linearGradient id="g" x1="36" y1="30" x2="76" y2="72" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#F3DFB2" />
+              <stop offset="1" stop-color="#A9823C" />
+            </linearGradient>
+          </defs>
+        </svg>
+        <span class="brand">Tubebify</span>
+      </header>
+
+      <h1>Video, playlists &amp; music — saved directly on your phone.</h1>
+      <p class="lead">
+        Free, signed Android APK with on-device conversion powered by yt-dlp, FFmpeg, and Aria2c. No account, no ads, no app store required.
+      </p>
+
+      <div class="card" id="latest-card">
+        <p class="meta" id="version-meta">Loading latest release from update.json…</p>
+        <p id="changelog" style="margin: 10px 0 18px; font-size: 14px;"></p>
+        <a id="recommended-btn" class="primary-btn" href="#all-apks">Download APK</a>
+      </div>
+
+      <div class="card" id="all-apks">
+        <h2 style="font-family: 'Plus Jakarta Sans', sans-serif; font-size: 16px; margin: 0 0 8px;">All Architectures &amp; Checksums</h2>
+        <div id="apk-list" class="meta">Waiting for update.json…</div>
+      </div>
+
+      <p class="meta" style="margin-top: 24px;">
+        Verify integrity with SHA-256 before installing. Android 7.0 (API 24) or newer required.
+      </p>
+    </div>
+
+    <script>
+      const fmtSize = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : (b / 1024).toFixed(0) + ' KB';
+      fetch('./update.json')
+        .then((r) => r.json())
+        .then((m) => {
+          document.getElementById('version-meta').textContent =
+            `Version ${m.versionName} (code ${m.versionCode}) · Android API ${m.minSdk}+`;
+          document.getElementById('changelog').textContent = m.changelog || '';
+          const rec = m.apks['arm64-v8a'] || m.apks['universal'];
+          if (rec) {
+            const btn = document.getElementById('recommended-btn');
+            btn.href = `./apks/${rec.fileName}`;
+            btn.textContent = `Download ${m.apks['arm64-v8a'] ? 'for modern Android (arm64)' : 'Universal APK'} · ${fmtSize(rec.sizeBytes)}`;
+          }
+          const list = document.getElementById('apk-list');
+          list.innerHTML = '';
+          Object.entries(m.apks).forEach(([abi, info]) => {
+            const row = document.createElement('div');
+            row.className = 'abi-row';
+            row.innerHTML = `
+              <div>
+                <div style="color: #f4f3ef; font-weight: 600;">${abi} · ${fmtSize(info.sizeBytes)}</div>
+                <span class="sha">SHA-256: ${info.sha256}</span>
+              </div>
+              <a class="abi-link" href="./apks/${info.fileName}">Download</a>
+            `;
+            list.appendChild(row);
+          });
+        })
+        .catch(() => {
+          document.getElementById('version-meta').textContent =
+            'Upload update.json and signed APKs alongside this page to activate direct downloads.';
+        });
+    </script>
+  </body>
+</html>

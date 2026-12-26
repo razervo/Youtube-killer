@@ -1,0 +1,23 @@
+Categories:
+  - Multimedia
+  - Internet
+License: GPL-3.0-only
+AutoName: Tubebify
+Summary: On-device video, playlist, and Spotify track matcher & converter
+Description: |
+  Tubebify runs yt-dlp, FFmpeg, and Aria2c completely on-device to convert videos,
+  playlists, and public Spotify track/album/playlist metadata into MP4, MP3, or M4A
+  files inside Downloads/Tubebify/.
+
+Builds:
+  - versionName: 1.0.0
+    versionCode: 10
+    commit: v1.0.0
+    subdir: app
+    gradle:
+      - yes
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 1.0.0
+CurrentVersionCode: 10

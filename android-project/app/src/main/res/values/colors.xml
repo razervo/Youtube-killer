@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="obsidian_bg">#09090B</color>
+    <color name="obsidian_surface">#111114</color>
+    <color name="champagne_gold">#D4AF6A</color>
+    <color name="champagne_gold_light">#F0D9A8</color>
+</resources>

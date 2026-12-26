@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Bell,
   ChevronDown,
   ChevronRight,
   ClipboardPaste,
@@ -9,7 +8,6 @@ import {
   FileVideo,
   Folder,
   FolderOpen,
-  ListVideo,
   Play,
   RefreshCw,
   Search,
@@ -30,9 +28,11 @@ import {
   OutputPreset,
   SAMPLE_DRONE_THUMB,
   SAMPLE_PLAYLIST_PREVIEW,
+  SAMPLE_SPOTIFY_PREVIEW,
   SAMPLE_VIDEO_PREVIEW,
   ThemePreference,
 } from '../data/sampleMedia';
+import { TubebifyLogo } from './TubebifyLogo';
 
 export type PreviewTab = 'convert' | 'library' | 'settings';
 export type FormFactor = 'phone' | 'tablet';
@@ -45,6 +45,8 @@ export interface PreviewConfigSnapshot {
   playlistEnd: string;
   useAria2c: boolean;
   playlistTitle?: string;
+  isSpotify?: boolean;
+  spotifyQuery?: string;
 }
 
 interface DevicePreviewProps {
@@ -55,7 +57,7 @@ interface DevicePreviewProps {
   showNotificationShade: boolean;
   showPermissionDialog: boolean;
   onDismissPermissionDialog: () => void;
-  presetTrigger: { key: number; kind: 'video' | 'playlist' } | null;
+  presetTrigger: { key: number; kind: 'video' | 'playlist' | 'spotify' } | null;
   onConfigChange: (snapshot: PreviewConfigSnapshot) => void;
   library: LibraryEntry[];
   onLibraryChange: React.Dispatch<React.SetStateAction<LibraryEntry[]>>;
@@ -63,15 +65,11 @@ interface DevicePreviewProps {
 
 interface ActiveDownload {
   isRunning: boolean;
-  processId: string;
   title: string;
-  mode: DownloadMode;
-  preset: OutputPreset;
   progress: number;
   etaSeconds: number;
   trackIndex: number | null;
   totalTracks: number | null;
-  statusLine: string;
 }
 
 export function DevicePreview({
@@ -88,26 +86,27 @@ export function DevicePreview({
   onLibraryChange,
 }: DevicePreviewProps) {
   const [activeTab, setActiveTab] = useState<PreviewTab>('convert');
-  const [urlInput, setUrlInput] = useState(SAMPLE_VIDEO_PREVIEW.url);
+  const [urlInput, setUrlInput] = useState(SAMPLE_SPOTIFY_PREVIEW.url);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [preview, setPreview] = useState<MediaPreview | null>(SAMPLE_VIDEO_PREVIEW);
-  const [mode, setMode] = useState<DownloadMode>('SINGLE');
+  const [preview, setPreview] = useState<MediaPreview | null>(SAMPLE_SPOTIFY_PREVIEW);
+  const [mode, setMode] = useState<DownloadMode>('PLAYLIST');
   const [playlistStart, setPlaylistStart] = useState('');
   const [playlistEnd, setPlaylistEnd] = useState('');
-  const [category, setCategory] = useState<MediaCategory>('VIDEO');
+  const [showRange, setShowRange] = useState(false);
+  const [category, setCategory] = useState<MediaCategory>('AUDIO');
   const [preset, setPreset] = useState<OutputPreset>(
-    OUTPUT_PRESETS.find((p) => p.id === 'video_1080p')!
+    OUTPUT_PRESETS.find((p) => p.id === 'audio_mp3_320')!
   );
   const [useAria2c, setUseAria2c] = useState(false);
   const [notificationsGranted, setNotificationsGranted] = useState(true);
-  const [engineReady, setEngineReady] = useState<'init' | 'ready'>('ready');
   const [engineVersion, setEngineVersion] = useState('2025.02.19');
-  const [updateStatus, setUpdateStatus] = useState<'idle' | 'updating' | 'done' | 'current'>('idle');
-  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const [engineUpdating, setEngineUpdating] = useState(false);
+  const [manifestUrl, setManifestUrl] = useState('');
+  const [appUpdateChecking, setAppUpdateChecking] = useState(false);
+  const [showAppUpdateDialog, setShowAppUpdateDialog] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [snackbar, setSnackbar] = useState<string | null>(null);
-  const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({
-    folder_alpine: true,
-  });
+  const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
   const [pendingDelete, setPendingDelete] = useState<
     { kind: 'file'; item: LibraryFileItem } | { kind: 'folder'; item: LibraryFolderItem } | null
   >(null);
@@ -115,24 +114,25 @@ export function DevicePreview({
 
   const [download, setDownload] = useState<ActiveDownload>({
     isRunning: false,
-    processId: '',
     title: '',
-    mode: 'SINGLE',
-    preset,
     progress: 0,
     etaSeconds: 0,
     trackIndex: null,
     totalTracks: null,
-    statusLine: '',
   });
 
   const timerRef = useRef<number | null>(null);
   const snackbarTimerRef = useRef<number | null>(null);
 
+  const isSpotifyPreview =
+    preview?.sourceType === 'SPOTIFY_TRACK' ||
+    preview?.sourceType === 'SPOTIFY_ALBUM' ||
+    preview?.sourceType === 'SPOTIFY_PLAYLIST';
+
   const showToast = (msg: string) => {
     setSnackbar(msg);
     if (snackbarTimerRef.current) window.clearTimeout(snackbarTimerRef.current);
-    snackbarTimerRef.current = window.setTimeout(() => setSnackbar(null), 3200);
+    snackbarTimerRef.current = window.setTimeout(() => setSnackbar(null), 2800);
   };
 
   useEffect(() => {
@@ -144,25 +144,39 @@ export function DevicePreview({
       playlistEnd,
       useAria2c,
       playlistTitle: preview?.isPlaylist ? preview.title : undefined,
+      isSpotify: isSpotifyPreview,
+      spotifyQuery: preview?.sampleTrackQuery,
     });
-  }, [urlInput, mode, preset, playlistStart, playlistEnd, useAria2c, preview, onConfigChange]);
+  }, [urlInput, mode, preset, playlistStart, playlistEnd, useAria2c, preview, isSpotifyPreview, onConfigChange]);
 
   useEffect(() => {
     if (!presetTrigger) return;
+    setActiveTab('convert');
+    setShowRange(false);
     if (presetTrigger.kind === 'video') {
-      setActiveTab('convert');
       setUrlInput(SAMPLE_VIDEO_PREVIEW.url);
       setPreview(SAMPLE_VIDEO_PREVIEW);
       setMode('SINGLE');
+      setCategory('VIDEO');
+      setPreset(OUTPUT_PRESETS.find((p) => p.id === 'video_1080p')!);
       setPlaylistStart('');
       setPlaylistEnd('');
-    } else {
-      setActiveTab('convert');
+    } else if (presetTrigger.kind === 'playlist') {
       setUrlInput(SAMPLE_PLAYLIST_PREVIEW.url);
       setPreview(SAMPLE_PLAYLIST_PREVIEW);
       setMode('PLAYLIST');
-      setPlaylistStart('1');
-      setPlaylistEnd('3');
+      setCategory('VIDEO');
+      setPreset(OUTPUT_PRESETS.find((p) => p.id === 'video_720p')!);
+      setPlaylistStart('');
+      setPlaylistEnd('');
+    } else {
+      setUrlInput(SAMPLE_SPOTIFY_PREVIEW.url);
+      setPreview(SAMPLE_SPOTIFY_PREVIEW);
+      setMode('PLAYLIST');
+      setCategory('AUDIO');
+      setPreset(OUTPUT_PRESETS.find((p) => p.id === 'audio_mp3_320')!);
+      setPlaylistStart('');
+      setPlaylistEnd('');
     }
   }, [presetTrigger]);
 
@@ -178,14 +192,14 @@ export function DevicePreview({
       const clip = await navigator.clipboard.readText();
       if (clip.trim()) {
         setUrlInput(clip.trim());
-        showToast('URL pasted from clipboard.');
+        showToast('Link pasted');
         return;
       }
     } catch {
-      // Clipboard API may be blocked inside sandboxed iframes
+      // Clipboard may be blocked in preview iframe
     }
-    setUrlInput(SAMPLE_PLAYLIST_PREVIEW.url);
-    showToast('Inserted sample playlist URL.');
+    setUrlInput(SAMPLE_SPOTIFY_PREVIEW.url);
+    showToast('Sample link pasted');
   };
 
   const handleClear = () => {
@@ -193,38 +207,42 @@ export function DevicePreview({
     setPreview(null);
     setPlaylistStart('');
     setPlaylistEnd('');
+    setShowRange(false);
   };
 
   const handleAnalyze = () => {
     const trimmed = urlInput.trim();
     if (!trimmed) {
-      showToast('Enter a video or playlist URL first.');
+      showToast('Paste a link first');
       return;
     }
     setIsAnalyzing(true);
     window.setTimeout(() => {
-      const looksLikePlaylist = /list=|playlist/i.test(trimmed);
-      const next = looksLikePlaylist
-        ? { ...SAMPLE_PLAYLIST_PREVIEW, url: trimmed }
-        : { ...SAMPLE_VIDEO_PREVIEW, url: trimmed };
+      const isSpotify = /open\.spotify\.com|spotify:/i.test(trimmed);
+      const isList = /list=|playlist|album/i.test(trimmed);
+      const next = isSpotify
+        ? { ...SAMPLE_SPOTIFY_PREVIEW, url: trimmed }
+        : isList
+          ? { ...SAMPLE_PLAYLIST_PREVIEW, url: trimmed }
+          : { ...SAMPLE_VIDEO_PREVIEW, url: trimmed };
       setPreview(next);
       setMode(next.isPlaylist ? 'PLAYLIST' : 'SINGLE');
+      if (isSpotify) {
+        setCategory('AUDIO');
+        setPreset(OUTPUT_PRESETS.find((p) => p.id === 'audio_mp3_320')!);
+      }
       setIsAnalyzing(false);
-    }, 520);
+    }, 450);
   };
 
   const handleStartDownload = () => {
     if (!urlInput.trim()) {
-      showToast('Paste or enter a URL to start downloading.');
+      showToast('Paste a link first');
       return;
     }
-    if (download.isRunning) {
-      showToast('A download is already running.');
-      return;
-    }
+    if (download.isRunning) return;
 
-    const processId = `mc_${Math.random().toString(16).slice(2, 8)}`;
-    const title = preview?.title || 'Media Download';
+    const title = preview?.title || 'Tubebify Download';
     const total =
       mode === 'PLAYLIST'
         ? Math.max(
@@ -240,36 +258,29 @@ export function DevicePreview({
 
     setDownload({
       isRunning: true,
-      processId,
       title,
-      mode,
-      preset,
-      progress: 4,
-      etaSeconds: total ? total * 9 : 14,
+      progress: 8,
+      etaSeconds: total ? total * 6 : 10,
       trackIndex: total ? 1 : null,
       totalTracks: total,
-      statusLine: total
-        ? `[download] Downloading item 1 of ${total}`
-        : `[download] Resolving ${preset.label} stream…`,
     });
 
-    let currentProgress = 4;
+    let currentProgress = 8;
     let currentTrack = 1;
 
     if (timerRef.current) window.clearInterval(timerRef.current);
     timerRef.current = window.setInterval(() => {
-      currentProgress += useAria2c ? 14 : 9;
+      currentProgress += useAria2c ? 18 : 12;
 
       if (currentProgress >= 100) {
         if (total && currentTrack < total) {
           currentTrack += 1;
-          currentProgress = 6;
+          currentProgress = 10;
           setDownload((prev) => ({
             ...prev,
             progress: currentProgress,
             trackIndex: currentTrack,
-            etaSeconds: Math.max(2, (total - currentTrack + 1) * 7),
-            statusLine: `[download] Downloading item ${currentTrack} of ${total}`,
+            etaSeconds: Math.max(2, (total - currentTrack + 1) * 5),
           }));
           return;
         }
@@ -290,13 +301,16 @@ export function DevicePreview({
               id: `${nowId}_${idx}`,
               name: `${String((parseInt(playlistStart, 10) || 1) + idx).padStart(2, '0')} - Track ${idx + 1}.${preset.extension}`,
               extension: preset.extension,
-              sizeBytes: preset.category === 'VIDEO' ? 68_400_000 + idx * 9_200_000 : 11_400_000 + idx * 1_600_000,
+              sizeBytes:
+                preset.category === 'VIDEO'
+                  ? 68_400_000 + idx * 9_200_000
+                  : 11_400_000 + idx * 1_600_000,
               addedLabel: 'Just now',
               thumbnail: preview?.thumbnail || SAMPLE_DRONE_THUMB,
             })),
           };
           onLibraryChange((prev) => [folderItem, ...prev]);
-          showToast(`Saved ${total} files to Downloads/MediaConverter/${safeName}/`);
+          showToast(`Saved ${total} items to Library`);
         } else {
           const fileItem: LibraryFileItem = {
             kind: 'file',
@@ -308,30 +322,16 @@ export function DevicePreview({
             thumbnail: preview?.thumbnail || SAMPLE_DRONE_THUMB,
           };
           onLibraryChange((prev) => [fileItem, ...prev]);
-          showToast(`Saved ${fileItem.name} to Downloads/MediaConverter/`);
+          showToast('Saved to Library');
         }
 
-        setDownload((prev) => ({
-          ...prev,
-          isRunning: false,
-          progress: 100,
-          etaSeconds: 0,
-          statusLine: 'Completed & indexed via MediaScannerConnection.',
-        }));
+        setDownload((prev) => ({ ...prev, isRunning: false, progress: 100, etaSeconds: 0 }));
         return;
       }
 
-      const speed = useAria2c ? '6.4MiB/s (aria2c)' : '2.8MiB/s';
-      const eta = Math.max(1, Math.round(((100 - currentProgress) / 100) * 14));
-      setDownload((prev) => ({
-        ...prev,
-        progress: currentProgress,
-        etaSeconds: eta,
-        statusLine: total
-          ? `[download] ${currentProgress.toFixed(1)}% of ~48.2MiB at ${speed} ETA 00:${String(eta).padStart(2, '0')} (item ${currentTrack}/${total})`
-          : `[download] ${currentProgress.toFixed(1)}% of ~88.0MiB at ${speed} ETA 00:${String(eta).padStart(2, '0')}`,
-      }));
-    }, 420);
+      const eta = Math.max(1, Math.round(((100 - currentProgress) / 100) * 10));
+      setDownload((prev) => ({ ...prev, progress: currentProgress, etaSeconds: eta }));
+    }, 360);
   };
 
   const handleCancelDownload = () => {
@@ -339,36 +339,27 @@ export function DevicePreview({
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
-    const pid = download.processId;
-    setDownload((prev) => ({
-      ...prev,
-      isRunning: false,
-      statusLine: '',
-    }));
-    showToast(`Cancelled process ${pid} via destroyProcessById.`);
+    setDownload((prev) => ({ ...prev, isRunning: false }));
+    showToast('Download cancelled');
   };
 
   const handleUpdateEngine = () => {
-    if (updateStatus === 'updating') return;
-    setUpdateStatus('updating');
-    setUpdateMessage('Checking STABLE channel…');
+    if (engineUpdating) return;
+    setEngineUpdating(true);
     window.setTimeout(() => {
-      if (engineVersion === '2025.02.19') {
-        setEngineVersion('2025.03.04');
-        setUpdateStatus('done');
-        setUpdateMessage('Extraction engine updated to 2025.03.04.');
-        showToast('Extraction engine updated to 2025.03.04.');
-      } else {
-        setUpdateStatus('current');
-        setUpdateMessage(`Extraction engine is already up to date (${engineVersion}).`);
-        showToast('Already up to date.');
-      }
-    }, 850);
+      setEngineVersion('2025.03.04');
+      setEngineUpdating(false);
+      showToast('Engine updated');
+    }, 650);
   };
 
-  const handleRetryInit = () => {
-    setEngineReady('init');
-    window.setTimeout(() => setEngineReady('ready'), 600);
+  const handleCheckAppUpdates = () => {
+    if (appUpdateChecking) return;
+    setAppUpdateChecking(true);
+    window.setTimeout(() => {
+      setAppUpdateChecking(false);
+      setShowAppUpdateDialog(true);
+    }, 550);
   };
 
   const confirmDelete = () => {
@@ -385,111 +376,124 @@ export function DevicePreview({
           })
           .filter((entry): entry is LibraryEntry => entry !== null)
       );
-      showToast(`Deleted ${pendingDelete.item.name}.`);
+      showToast('File deleted');
     } else {
       onLibraryChange((prev) => prev.filter((e) => e.id !== pendingDelete.item.id));
-      showToast(`Deleted playlist folder ${pendingDelete.item.name}.`);
+      showToast('Folder deleted');
     }
     setPendingDelete(null);
   };
 
-  // Material 3 surface tokens inside the simulated Android screen
+  // Obsidian Dark & Brushed Champagne Gold vs Warm Alabaster & Antique Gold tokens
   const m3 = deviceDark
     ? {
-        bg: 'bg-[#0B1120] text-[#F1F5F9]',
-        surface: 'bg-[#111827] border-[#1E293B]',
-        surfaceVar: 'bg-[#1E293B]',
-        muted: 'text-[#94A3B8]',
-        primary: 'bg-[#2DD4BF] text-[#042F2E] hover:bg-[#5EEAD4]',
-        primaryContainer: 'bg-[#115E59] text-[#CCFBF1]',
-        primaryText: 'text-[#2DD4BF]',
-        divider: 'border-[#1E293B]',
-        input: 'bg-[#0B1120] border-[#334155] text-[#F1F5F9] placeholder:text-[#64748B]',
-        chipIdle: 'border-[#334155] text-[#CBD5E1] hover:bg-[#1E293B]',
-        chipActive: 'bg-[#115E59] border-[#2DD4BF]/50 text-[#CCFBF1]',
-        navBar: 'bg-[#0F172A] border-[#1E293B]',
+        bg: 'bg-[#09090B] text-[#F4F3EF]',
+        surface: 'bg-[#111114] border-[#27272E]',
+        surfaceVar: 'bg-[#1A1A1F] border-[#27272E]',
+        muted: 'text-[#9C9A93]',
+        primary: 'bg-[#D4AF6A] text-[#141008] hover:bg-[#E8CC92]',
+        primaryContainer: 'bg-[#2A2315] text-[#F3E2BE]',
+        primaryText: 'text-[#D4AF6A]',
+        barFill: 'bg-[#D4AF6A]',
+        divider: 'border-[#27272E]',
+        input: 'bg-[#09090B] border-[#2E2E36] text-[#F4F3EF] placeholder:text-[#66645E]',
+        chipIdle: 'border-[#2E2E36] text-[#D8D6CF] hover:bg-[#1A1A1F]',
+        chipActive: 'bg-[#2A2315] border-[#D4AF6A]/60 text-[#F3E2BE]',
+        navBar: 'bg-[#0D0D10] border-[#27272E]',
       }
     : {
-        bg: 'bg-[#F8FAFC] text-[#0F172A]',
-        surface: 'bg-white border-[#E2E8F0]',
-        surfaceVar: 'bg-[#F1F5F9]',
-        muted: 'text-[#64748B]',
-        primary: 'bg-[#0F766E] text-white hover:bg-[#0D9488]',
-        primaryContainer: 'bg-[#CCFBF1] text-[#042F2E]',
-        primaryText: 'text-[#0F766E]',
-        divider: 'border-[#E2E8F0]',
-        input: 'bg-white border-[#CBD5E1] text-[#0F172A] placeholder:text-[#94A3B8]',
-        chipIdle: 'border-[#CBD5E1] text-[#334155] hover:bg-[#F1F5F9]',
-        chipActive: 'bg-[#CCFBF1] border-[#0F766E]/40 text-[#042F2E]',
-        navBar: 'bg-white border-[#E2E8F0]',
+        bg: 'bg-[#FAF8F4] text-[#141311]',
+        surface: 'bg-white border-[#E4DDD0]',
+        surfaceVar: 'bg-[#F1EDE5] border-[#E4DDD0]',
+        muted: 'text-[#69645A]',
+        primary: 'bg-[#9A7432] text-white hover:bg-[#826026]',
+        primaryContainer: 'bg-[#F3E8D0] text-[#3B2A0C]',
+        primaryText: 'text-[#9A7432]',
+        barFill: 'bg-[#9A7432]',
+        divider: 'border-[#E4DDD0]',
+        input: 'bg-white border-[#D6CEC0] text-[#141311] placeholder:text-[#8F897E]',
+        chipIdle: 'border-[#D6CEC0] text-[#3A362E] hover:bg-[#F1EDE5]',
+        chipActive: 'bg-[#F3E8D0] border-[#9A7432]/50 text-[#3B2A0C]',
+        navBar: 'bg-[#FFFFFF] border-[#E4DDD0]',
       };
 
   const navItems: { id: PreviewTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: 'convert', label: 'Convert', icon: Download },
+    { id: 'convert', label: 'Save', icon: Download },
     { id: 'library', label: 'Library', icon: Folder },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
   const isTablet = formFactor === 'tablet';
-  const categoryPresets = OUTPUT_PRESETS.filter((p) => p.category === category);
-  const savePath =
-    mode === 'PLAYLIST'
-      ? `Downloads/MediaConverter/${(preview?.title || 'Playlist').replace(/[\\/:*?"<>|]/g, '_').slice(0, 30)}/`
-      : 'Downloads/MediaConverter/';
+  const effectiveCategory: MediaCategory = isSpotifyPreview ? 'AUDIO' : category;
+  const categoryPresets = OUTPUT_PRESETS.filter((p) => p.category === effectiveCategory);
+  const itemCount = preview?.playlistCount || 0;
+
+  const previewLabel = preview
+    ? preview.sourceType === 'SPOTIFY_PLAYLIST'
+      ? `Spotify · ${preview.playlistCount} tracks`
+      : preview.sourceType === 'SPOTIFY_ALBUM'
+        ? `Album · ${preview.playlistCount} tracks`
+        : preview.sourceType === 'SPOTIFY_TRACK'
+          ? 'Spotify track'
+          : preview.isPlaylist
+            ? `Playlist · ${preview.playlistCount} videos`
+            : 'Video'
+    : '';
 
   return (
     <div
       className={`mx-auto transition-[max-width] duration-200 ease-out ${
-        isTablet ? 'w-full max-w-[880px]' : 'w-full max-w-[392px]'
+        isTablet ? 'w-full max-w-[820px]' : 'w-full max-w-[380px]'
       }`}
     >
       {/* Android Hardware Frame */}
-      <div className="rounded-[34px] border-[10px] border-slate-900 bg-slate-900 shadow-xl overflow-hidden dark:border-slate-700 dark:bg-slate-950">
-        <div className={`relative flex flex-col ${isTablet ? 'h-[610px]' : 'h-[690px]'} ${m3.bg} rounded-[24px] overflow-hidden`}>
-          {/* Android Status Bar */}
-          <div className={`flex items-center justify-between px-5 pt-2.5 pb-1.5 text-[11px] font-medium tabular-nums shrink-0 ${m3.muted}`}>
-            <span>11:04</span>
-            <span className="h-3.5 w-3.5 rounded-full bg-slate-900/80 dark:bg-slate-950/90" aria-hidden="true" />
+      <div className="rounded-[34px] border-[8px] border-[#1A1A1F] bg-[#1A1A1F] shadow-2xl overflow-hidden">
+        <div
+          className={`relative flex flex-col ${isTablet ? 'h-[580px]' : 'h-[650px]'} ${m3.bg} rounded-[26px] overflow-hidden`}
+        >
+          {/* Compact Status Bar */}
+          <div
+            className={`flex items-center justify-between px-5 pt-2.5 pb-1 text-[11px] font-medium tabular-nums shrink-0 ${m3.muted}`}
+          >
+            <span>9:41</span>
+            <span className="h-3 w-3 rounded-full bg-black/85" aria-hidden="true" />
             <span>5G · 94%</span>
           </div>
 
-          {/* Persistent ForegroundService Notification Preview */}
+          {/* Notification Preview */}
           {(showNotificationShade || download.isRunning) && (
-            <div className={`mx-3 mt-1 mb-1 rounded-2xl border p-3 shadow-sm shrink-0 ${m3.surface}`}>
-              <div className="flex items-start justify-between gap-2">
+            <div className={`mx-3 mt-1 mb-1 rounded-2xl border p-3 shrink-0 ${m3.surface}`}>
+              <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 text-[11px] font-medium">
-                    <Download className={`h-3.5 w-3.5 shrink-0 ${m3.primaryText}`} />
-                    <span className="truncate">
-                      {download.isRunning ? download.title : 'ForegroundService Notification'}
-                    </span>
-                  </div>
-                  <p className={`mt-0.5 text-[11px] tabular-nums truncate ${m3.muted}`}>
+                  <p className="truncate text-xs font-medium">
+                    {download.isRunning ? download.title : 'Saving in background'}
+                  </p>
+                  <p className={`text-[11px] tabular-nums ${m3.muted}`}>
                     {download.isRunning
-                      ? `${download.trackIndex && download.totalTracks ? `[${download.trackIndex}/${download.totalTracks}] ` : ''}${Math.round(download.progress)}% · ETA ${download.etaSeconds}s`
-                      : 'Active Downloads channel · dataSync · Ongoing notification'}
+                      ? `${download.trackIndex && download.totalTracks ? `${download.trackIndex}/${download.totalTracks} · ` : ''}${Math.round(download.progress)}% · ${download.etaSeconds}s left`
+                      : '42% · Notification active'}
                   </p>
                 </div>
                 {download.isRunning && (
                   <button
                     type="button"
                     onClick={handleCancelDownload}
-                    className={`shrink-0 rounded-lg px-2 py-1 text-[11px] font-medium ${m3.primaryText} hover:opacity-80 cursor-pointer`}
+                    className={`shrink-0 text-[11px] font-semibold ${m3.primaryText} cursor-pointer`}
                   >
                     Cancel
                   </button>
                 )}
               </div>
-              <div className={`mt-2 h-1.5 w-full overflow-hidden rounded-full ${m3.surfaceVar}`}>
+              <div className={`mt-2 h-1.5 w-full overflow-hidden rounded-full ${deviceDark ? 'bg-[#27272E]' : 'bg-[#E4DDD0]'}`}>
                 <div
-                  className={`h-full transition-[width] duration-300 ${deviceDark ? 'bg-[#2DD4BF]' : 'bg-[#0F766E]'}`}
+                  className={`h-full transition-[width] duration-300 ${m3.barFill}`}
                   style={{ width: `${download.isRunning ? Math.min(100, download.progress) : 42}%` }}
                 />
               </div>
             </div>
           )}
 
-          {/* Main App Body: Tablet Rail vs Phone Stack */}
+          {/* Main App Body */}
           <div className="flex min-h-0 flex-1">
             {isTablet && (
               <nav
@@ -508,7 +512,7 @@ export function DevicePreview({
                     >
                       <span
                         className={`flex h-8 w-14 items-center justify-center rounded-full transition-colors ${
-                          active ? m3.primaryContainer : 'hover:bg-slate-500/10'
+                          active ? m3.primaryContainer : 'hover:bg-white/5'
                         }`}
                       >
                         <Icon className="h-[18px] w-[18px]" />
@@ -526,49 +530,53 @@ export function DevicePreview({
             <div className="studio-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">
               {activeTab === 'convert' && (
                 <div className={isTablet ? 'grid grid-cols-12 gap-4 items-start' : 'space-y-3.5'}>
-                  <div className={isTablet ? 'col-span-7 space-y-3.5' : 'space-y-3.5'}>
-                    {/* Header */}
-                    <div className="flex items-center justify-between gap-2">
+                  <div className={isTablet ? 'col-span-6 space-y-3.5' : 'space-y-3.5'}>
+                    {/* Minimal Brand Header */}
+                    <div className="flex items-center gap-2.5 pt-0.5">
+                      <TubebifyLogo size={32} />
                       <div>
-                        <h2 className="font-display text-lg font-bold tracking-tight">MediaConverter</h2>
-                        <p className={`text-xs ${m3.muted}`}>
-                          {engineReady === 'init'
-                            ? 'Initializing on-device engine…'
-                            : `Engine ready · yt-dlp ${engineVersion}`}
-                        </p>
+                        <h2 className="font-display text-lg font-bold leading-tight tracking-tight">
+                          Tubebify
+                        </h2>
+                        <p className={`text-[11px] ${m3.muted}`}>Save video &amp; music</p>
                       </div>
-                      {engineReady === 'init' && (
-                        <RefreshCw className={`h-4 w-4 animate-spin ${m3.primaryText}`} />
-                      )}
                     </div>
 
-                    {/* URL Input Card */}
+                    {/* Compact Link Card */}
                     <div className={`rounded-2xl border p-3.5 space-y-2.5 ${m3.surface}`}>
-                      <label className="block text-xs font-semibold">Source URL</label>
                       <div className="relative">
                         <input
                           type="text"
                           value={urlInput}
                           onChange={(e) => setUrlInput(e.target.value)}
-                          placeholder="Paste a video or playlist link"
-                          className={`w-full rounded-xl border px-3 py-2 pr-9 text-xs outline-none transition-colors focus:border-[#0F766E] dark:focus:border-[#2DD4BF] ${m3.input}`}
+                          placeholder="Paste a YouTube or Spotify link"
+                          className={`w-full rounded-xl border px-3 py-2.5 pr-9 text-xs outline-none transition-colors focus:border-[#D4AF6A] ${m3.input}`}
                         />
-                        {urlInput && (
+                        {urlInput ? (
                           <button
                             type="button"
                             onClick={handleClear}
-                            aria-label="Clear URL"
+                            aria-label="Clear link"
                             className={`absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 ${m3.muted} hover:opacity-75 cursor-pointer`}
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={handlePaste}
+                            aria-label="Paste link"
+                            className={`absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 ${m3.muted} hover:opacity-75 cursor-pointer`}
+                          >
+                            <ClipboardPaste className="h-3.5 w-3.5" />
+                          </button>
                         )}
                       </div>
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-5 gap-2">
                         <button
                           type="button"
                           onClick={handlePaste}
-                          className={`inline-flex items-center justify-center gap-1.5 rounded-full border px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${m3.chipIdle}`}
+                          className={`col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${m3.chipIdle}`}
                         >
                           <ClipboardPaste className="h-3.5 w-3.5" />
                           Paste
@@ -577,129 +585,71 @@ export function DevicePreview({
                           type="button"
                           onClick={handleAnalyze}
                           disabled={isAnalyzing}
-                          className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60 ${m3.primary}`}
+                          className={`col-span-3 inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60 ${m3.primary}`}
                         >
                           <Search className="h-3.5 w-3.5" />
-                          {isAnalyzing ? 'Analyzing…' : 'Analyze URL'}
+                          {isAnalyzing ? 'Checking…' : 'Find'}
                         </button>
                       </div>
                     </div>
 
-                    {/* Preview Card */}
+                    {/* Compact Horizontal Preview Card */}
                     {preview && (
-                      <div className={`overflow-hidden rounded-2xl border ${m3.surface}`}>
-                        <div className="relative aspect-video w-full overflow-hidden bg-slate-200 dark:bg-slate-800">
-                          <img
-                            src={preview.thumbnail}
-                            alt={preview.title}
-                            referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover"
-                          />
-                        </div>
-                        <div className="p-3.5 space-y-1.5">
-                          <p className={`inline-flex items-center gap-1 text-[11px] font-semibold ${m3.primaryText}`}>
-                            {preview.isPlaylist ? (
-                              <ListVideo className="h-3.5 w-3.5" />
-                            ) : (
-                              <FileVideo className="h-3.5 w-3.5" />
-                            )}
-                            {preview.isPlaylist ? `Playlist (${preview.playlistCount} videos)` : 'Single Video'}
+                      <div className={`flex items-center gap-3 rounded-2xl border p-3 ${m3.surface}`}>
+                        <img
+                          src={preview.thumbnail}
+                          alt={preview.title}
+                          referrerPolicy="no-referrer"
+                          className="h-16 w-22 shrink-0 rounded-xl object-cover bg-black"
+                        />
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <p className={`text-[11px] font-semibold truncate ${m3.primaryText}`}>
+                            {previewLabel}
                           </p>
-                          <h3 className="text-sm font-semibold leading-snug line-clamp-2">{preview.title}</h3>
-                          <p className={`text-xs ${m3.muted}`}>
-                            {preview.uploader}
-                            <span aria-hidden="true"> · </span>
-                            <span className="tabular-nums">{preview.durationLabel}</span>
-                          </p>
+                          <h3 className="text-xs font-semibold leading-snug line-clamp-2">
+                            {preview.title}
+                          </h3>
+                          <p className={`text-[11px] truncate ${m3.muted}`}>{preview.uploader}</p>
                         </div>
                       </div>
                     )}
 
-                    {/* Active Download Progress Card */}
+                    {/* Clean Active Progress Card */}
                     {download.isRunning && (
-                      <div className={`rounded-2xl p-3.5 space-y-2.5 ${m3.surfaceVar}`}>
-                        <div className="flex items-start justify-between gap-2">
+                      <div className={`rounded-2xl border p-3.5 space-y-2 ${m3.surfaceVar}`}>
+                        <div className="flex items-center justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-xs font-semibold">{download.title}</p>
-                            <p className={`mt-0.5 text-[11px] tabular-nums ${m3.muted}`}>
+                            <p className={`text-[11px] tabular-nums ${m3.muted}`}>
                               {download.trackIndex && download.totalTracks
-                                ? `Track ${download.trackIndex} of ${download.totalTracks} · `
+                                ? `${download.trackIndex}/${download.totalTracks} · `
                                 : ''}
-                              {Math.round(download.progress)}% · ETA {download.etaSeconds}s
+                              {Math.round(download.progress)}% · {download.etaSeconds}s left
                             </p>
                           </div>
                           <button
                             type="button"
                             onClick={handleCancelDownload}
-                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap cursor-pointer ${m3.chipIdle}`}
+                            className={`text-xs font-medium ${m3.primaryText} cursor-pointer`}
                           >
                             Cancel
                           </button>
                         </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-300/60 dark:bg-slate-700">
+                        <div className={`h-1.5 w-full overflow-hidden rounded-full ${deviceDark ? 'bg-[#27272E]' : 'bg-[#DDD5C7]'}`}>
                           <div
-                            className={`h-full transition-[width] duration-300 ${deviceDark ? 'bg-[#2DD4BF]' : 'bg-[#0F766E]'}`}
+                            className={`h-full transition-[width] duration-300 ${m3.barFill}`}
                             style={{ width: `${Math.min(100, download.progress)}%` }}
                           />
                         </div>
-                        <p className={`font-mono text-[10px] leading-relaxed break-all ${m3.muted}`}>
-                          {download.statusLine}
-                        </p>
                       </div>
                     )}
                   </div>
 
-                  {/* Conversion Options */}
-                  <div className={isTablet ? 'col-span-5' : ''}>
+                  {/* Compact Options & Single Primary Action */}
+                  <div className={isTablet ? 'col-span-6' : ''}>
                     <div className={`rounded-2xl border p-3.5 space-y-3 ${m3.surface}`}>
-                      <div className="space-y-2">
-                        <p className="text-xs font-semibold">Download Mode</p>
-                        <div className={`grid grid-cols-2 rounded-full border p-0.5 ${m3.divider}`}>
-                          {(['SINGLE', 'PLAYLIST'] as DownloadMode[]).map((option) => (
-                            <button
-                              key={option}
-                              type="button"
-                              onClick={() => setMode(option)}
-                              className={`rounded-full px-2 py-1.5 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                                mode === option ? m3.primaryContainer : m3.muted
-                              }`}
-                            >
-                              {option === 'SINGLE' ? 'Single Video' : 'Entire Playlist'}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      {mode === 'PLAYLIST' && (
+                      {!isSpotifyPreview ? (
                         <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <label className={`mb-1 block text-[11px] ${m3.muted}`}>Start index</label>
-                            <input
-                              type="number"
-                              min={1}
-                              value={playlistStart}
-                              onChange={(e) => setPlaylistStart(e.target.value)}
-                              placeholder="1"
-                              className={`w-full rounded-xl border px-2.5 py-1.5 text-xs tabular-nums outline-none ${m3.input}`}
-                            />
-                          </div>
-                          <div>
-                            <label className={`mb-1 block text-[11px] ${m3.muted}`}>End index</label>
-                            <input
-                              type="number"
-                              min={1}
-                              value={playlistEnd}
-                              onChange={(e) => setPlaylistEnd(e.target.value)}
-                              placeholder="All"
-                              className={`w-full rounded-xl border px-2.5 py-1.5 text-xs tabular-nums outline-none ${m3.input}`}
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="space-y-2">
-                        <p className="text-xs font-semibold">Output Format</p>
-                        <div className="flex flex-wrap gap-1.5">
                           {(['VIDEO', 'AUDIO'] as MediaCategory[]).map((cat) => (
                             <button
                               key={cat}
@@ -712,7 +662,7 @@ export function DevicePreview({
                                   )!
                                 );
                               }}
-                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                              className={`inline-flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                                 category === cat ? m3.chipActive : m3.chipIdle
                               }`}
                             >
@@ -721,43 +671,106 @@ export function DevicePreview({
                               ) : (
                                 <FileAudio className="h-3.5 w-3.5" />
                               )}
-                              {cat === 'VIDEO' ? 'Video (MP4)' : 'Audio (MP3 / M4A)'}
+                              {cat === 'VIDEO' ? 'Video' : 'Audio'}
                             </button>
                           ))}
                         </div>
+                      ) : (
+                        <p className={`text-xs ${m3.muted}`}>
+                          Matches best audio with cover art
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {categoryPresets.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setPreset(item)}
+                            className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                              preset.id === item.id ? m3.chipActive : m3.chipIdle
+                            }`}
+                          >
+                            {item.label}
+                          </button>
+                        ))}
                       </div>
 
-                      <div className="space-y-1.5">
-                        <p className={`text-[11px] font-medium ${m3.muted}`}>Quality</p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {categoryPresets.map((item) => (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => setPreset(item)}
-                              className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                                preset.id === item.id ? m3.chipActive : m3.chipIdle
-                              }`}
-                            >
-                              {item.label}
-                            </button>
-                          ))}
+                      {preview?.isPlaylist && (
+                        <div className={`border-t pt-3 space-y-2.5 ${m3.divider}`}>
+                          <div className={`grid grid-cols-2 rounded-xl border p-0.5 ${m3.divider}`}>
+                            {(['SINGLE', 'PLAYLIST'] as DownloadMode[]).map((option) => (
+                              <button
+                                key={option}
+                                type="button"
+                                onClick={() => setMode(option)}
+                                className={`rounded-lg py-1.5 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                                  mode === option ? m3.primaryContainer : m3.muted
+                                }`}
+                              >
+                                {option === 'SINGLE' ? 'Single' : 'All items'}
+                              </button>
+                            ))}
+                          </div>
+
+                          {mode === 'PLAYLIST' && (
+                            <div className="space-y-2">
+                              <button
+                                type="button"
+                                onClick={() => setShowRange((v) => !v)}
+                                className={`flex w-full items-center justify-between text-[11px] font-medium ${m3.muted} cursor-pointer`}
+                              >
+                                <span>Pick range</span>
+                                {showRange ? (
+                                  <ChevronDown className="h-3.5 w-3.5" />
+                                ) : (
+                                  <ChevronRight className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              {showRange && (
+                                <div className="grid grid-cols-2 gap-2">
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    value={playlistStart}
+                                    onChange={(e) => setPlaylistStart(e.target.value)}
+                                    placeholder="From (1)"
+                                    className={`w-full rounded-xl border px-2.5 py-1.5 text-xs tabular-nums outline-none ${m3.input}`}
+                                  />
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    value={playlistEnd}
+                                    onChange={(e) => setPlaylistEnd(e.target.value)}
+                                    placeholder="To (All)"
+                                    className={`w-full rounded-xl border px-2.5 py-1.5 text-xs tabular-nums outline-none ${m3.input}`}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
-                      </div>
-
-                      <p className={`text-[11px] leading-relaxed break-all ${m3.muted}`}>
-                        Save to: <span className="font-mono text-[10px]">{savePath}</span>
-                      </p>
+                      )}
 
                       <button
                         type="button"
                         onClick={handleStartDownload}
                         disabled={download.isRunning}
-                        className={`flex w-full items-center justify-center gap-2 rounded-full py-2.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 ${m3.primary}`}
+                        className={`flex w-full items-center justify-center gap-2 rounded-xl py-3 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 ${m3.primary}`}
                       >
                         <Download className="h-4 w-4" />
-                        {mode === 'PLAYLIST' ? 'Download Playlist' : 'Download & Convert'}
+                        {isSpotifyPreview && itemCount > 1
+                          ? `Download ${itemCount} Tracks`
+                          : isSpotifyPreview
+                            ? 'Download Audio'
+                            : mode === 'PLAYLIST' && itemCount > 1
+                              ? 'Download Playlist'
+                              : 'Download'}
                       </button>
+
+                      <p className={`text-[11px] text-center ${m3.muted}`}>
+                        Saves to Downloads/Tubebify
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -767,14 +780,14 @@ export function DevicePreview({
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h2 className="font-display text-lg font-bold tracking-tight">Downloads Library</h2>
-                      <p className={`text-xs ${m3.muted}`}>Downloads/MediaConverter/</p>
+                      <h2 className="font-display text-lg font-bold tracking-tight">Library</h2>
+                      <p className={`text-xs ${m3.muted}`}>Downloads/Tubebify</p>
                     </div>
                     <button
                       type="button"
-                      onClick={() => showToast('Scanned Downloads/MediaConverter/')}
+                      onClick={() => showToast('Library refreshed')}
                       aria-label="Refresh library"
-                      className={`rounded-full p-2 ${m3.muted} hover:bg-slate-500/10 cursor-pointer`}
+                      className={`rounded-full p-2 ${m3.muted} hover:bg-white/5 cursor-pointer`}
                     >
                       <RefreshCw className="h-4 w-4" />
                     </button>
@@ -782,10 +795,10 @@ export function DevicePreview({
 
                   {library.length === 0 ? (
                     <div className="flex flex-col items-center justify-center py-16 text-center">
-                      <FolderOpen className={`h-10 w-10 ${m3.muted}`} />
-                      <p className="mt-3 text-sm font-semibold">No saved media yet</p>
-                      <p className={`mt-1 max-w-[240px] text-xs ${m3.muted}`}>
-                        Converted MP4, MP3, and M4A files and playlist folders will appear here.
+                      <FolderOpen className={`h-9 w-9 ${m3.muted}`} />
+                      <p className="mt-3 text-sm font-semibold">Nothing saved yet</p>
+                      <p className={`mt-1 max-w-[220px] text-xs ${m3.muted}`}>
+                        Your saved videos, music, and playlists appear here.
                       </p>
                     </div>
                   ) : (
@@ -816,9 +829,9 @@ export function DevicePreview({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => showToast(`Opened Android Share sheet for ${entry.name}`)}
+                                onClick={() => showToast('Share sheet opened')}
                                 aria-label="Share file"
-                                className={`rounded-lg p-1.5 ${m3.muted} hover:bg-slate-500/10 cursor-pointer`}
+                                className={`rounded-lg p-1.5 ${m3.muted} hover:opacity-80 cursor-pointer`}
                               >
                                 <Share2 className="h-3.5 w-3.5" />
                               </button>
@@ -826,7 +839,7 @@ export function DevicePreview({
                                 type="button"
                                 onClick={() => setPendingDelete({ kind: 'file', item: entry })}
                                 aria-label="Delete file"
-                                className={`rounded-lg p-1.5 ${m3.muted} hover:text-red-600 cursor-pointer`}
+                                className={`rounded-lg p-1.5 ${m3.muted} hover:text-red-500 cursor-pointer`}
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -866,7 +879,7 @@ export function DevicePreview({
                                 type="button"
                                 onClick={() => setPendingDelete({ kind: 'folder', item: entry })}
                                 aria-label="Delete folder"
-                                className={`rounded-lg p-1.5 ${m3.muted} hover:text-red-600 cursor-pointer`}
+                                className={`rounded-lg p-1.5 ${m3.muted} hover:text-red-500 cursor-pointer`}
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -894,9 +907,9 @@ export function DevicePreview({
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => showToast(`Opened Share sheet for ${child.name}`)}
+                                      onClick={() => showToast('Share sheet opened')}
                                       aria-label="Share file"
-                                      className={`rounded-lg p-1 ${m3.muted} hover:bg-slate-500/10 cursor-pointer`}
+                                      className={`rounded-lg p-1 ${m3.muted} hover:opacity-80 cursor-pointer`}
                                     >
                                       <Share2 className="h-3.5 w-3.5" />
                                     </button>
@@ -904,7 +917,7 @@ export function DevicePreview({
                                       type="button"
                                       onClick={() => setPendingDelete({ kind: 'file', item: child })}
                                       aria-label="Delete file"
-                                      className={`rounded-lg p-1 ${m3.muted} hover:text-red-600 cursor-pointer`}
+                                      className={`rounded-lg p-1 ${m3.muted} hover:text-red-500 cursor-pointer`}
                                     >
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </button>
@@ -924,50 +937,30 @@ export function DevicePreview({
                 <div className="space-y-3.5">
                   <h2 className="font-display text-lg font-bold tracking-tight">Settings</h2>
 
-                  <div className={`rounded-2xl border p-3.5 space-y-2.5 ${m3.surface}`}>
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs font-semibold">Extraction Engine</p>
-                      <button
-                        type="button"
-                        onClick={handleRetryInit}
-                        className={`text-[11px] font-medium ${m3.primaryText} cursor-pointer`}
-                      >
-                        Re-init
-                      </button>
-                    </div>
-                    <div className={`divide-y text-xs ${m3.divider}`}>
-                      <div className="flex items-center justify-between py-2">
-                        <span>YoutubeDL (yt-dlp)</span>
-                        <span className={`font-mono text-[11px] ${m3.muted}`}>
-                          {engineReady === 'init' ? 'Initializing…' : engineVersion}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between py-2">
-                        <span>FFmpeg</span>
-                        <span className={m3.muted}>{engineReady === 'init' ? 'Pending' : 'Ready'}</span>
-                      </div>
-                      <div className="flex items-center justify-between py-2">
-                        <span>Aria2c</span>
-                        <span className={m3.muted}>{engineReady === 'init' ? 'Pending' : 'Ready'}</span>
+                  {/* Everyday Preferences */}
+                  <div className={`rounded-2xl border p-4 space-y-3.5 ${m3.surface}`}>
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold">Appearance</p>
+                      <div className={`grid grid-cols-3 rounded-xl border p-0.5 ${m3.divider}`}>
+                        {(['SYSTEM', 'LIGHT', 'DARK'] as ThemePreference[]).map((pref) => (
+                          <button
+                            key={pref}
+                            type="button"
+                            onClick={() => onDeviceThemeToggle(pref)}
+                            className={`rounded-lg py-1.5 text-[11px] font-medium cursor-pointer ${
+                              themePreference === pref ? m3.primaryContainer : m3.muted
+                            }`}
+                          >
+                            {pref === 'SYSTEM' ? 'Auto' : pref === 'LIGHT' ? 'Light' : 'Dark'}
+                          </button>
+                        ))}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleUpdateEngine}
-                      disabled={updateStatus === 'updating'}
-                      className={`w-full rounded-full py-2 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 ${m3.primary}`}
-                    >
-                      {updateStatus === 'updating' ? 'Updating Engine…' : 'Update Extraction Engine'}
-                    </button>
-                    {updateMessage && <p className={`text-[11px] ${m3.muted}`}>{updateMessage}</p>}
-                  </div>
 
-                  <div className={`rounded-2xl border p-3.5 space-y-3 ${m3.surface}`}>
-                    <p className="text-xs font-semibold">Downloads & Appearance</p>
-                    <div className="flex items-center justify-between gap-3">
+                    <div className={`border-t pt-3 flex items-center justify-between gap-3 ${m3.divider}`}>
                       <div>
-                        <p className="text-xs font-medium">Use Aria2c accelerator</p>
-                        <p className={`text-[11px] ${m3.muted}`}>Multi-connection downloads</p>
+                        <p className="text-xs font-medium">Faster downloads</p>
+                        <p className={`text-[11px] ${m3.muted}`}>Multi-part speed boost</p>
                       </div>
                       <button
                         type="button"
@@ -975,11 +968,7 @@ export function DevicePreview({
                         aria-checked={useAria2c}
                         onClick={() => setUseAria2c((v) => !v)}
                         className={`relative h-6 w-11 shrink-0 rounded-full transition-colors cursor-pointer ${
-                          useAria2c
-                            ? deviceDark
-                              ? 'bg-[#2DD4BF]'
-                              : 'bg-[#0F766E]'
-                            : 'bg-slate-300 dark:bg-slate-700'
+                          useAria2c ? m3.barFill : deviceDark ? 'bg-[#27272E]' : 'bg-[#D6CEC0]'
                         }`}
                       >
                         <span
@@ -990,46 +979,86 @@ export function DevicePreview({
                       </button>
                     </div>
 
-                    <div className={`border-t pt-3 space-y-1.5 ${m3.divider}`}>
-                      <p className="text-xs font-medium">Theme</p>
-                      <div className={`grid grid-cols-3 rounded-full border p-0.5 ${m3.divider}`}>
-                        {(['SYSTEM', 'LIGHT', 'DARK'] as ThemePreference[]).map((pref) => (
-                          <button
-                            key={pref}
-                            type="button"
-                            onClick={() => onDeviceThemeToggle(pref)}
-                            className={`rounded-full py-1 text-[11px] font-medium cursor-pointer ${
-                              themePreference === pref ? m3.primaryContainer : m3.muted
-                            }`}
-                          >
-                            {pref === 'SYSTEM' ? 'System' : pref === 'LIGHT' ? 'Light' : 'Dark'}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
                     <div className={`border-t pt-3 flex items-center justify-between gap-2 ${m3.divider}`}>
                       <div>
-                        <p className="text-xs font-medium">Background notifications</p>
-                        <p className={`text-[11px] ${m3.muted}`}>
-                          {notificationsGranted ? 'Allowed (POST_NOTIFICATIONS)' : 'Permission denied'}
-                        </p>
+                        <p className="text-xs font-medium">Notifications</p>
+                        <p className={`text-[11px] ${m3.muted}`}>{notificationsGranted ? 'On' : 'Off'}</p>
                       </div>
                       <button
                         type="button"
                         onClick={() => {
                           setNotificationsGranted((g) => !g);
-                          showToast(
-                            notificationsGranted
-                              ? 'Notification permission revoked (preview).'
-                              : 'Notification permission granted.'
-                          );
+                          showToast(notificationsGranted ? 'Notifications muted' : 'Notifications on');
                         }}
                         className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer ${m3.chipIdle}`}
                       >
-                        {notificationsGranted ? 'Granted' : 'Allow'}
+                        {notificationsGranted ? 'On' : 'Allow'}
                       </button>
                     </div>
+
+                    <div className={`border-t pt-3 flex items-center justify-between text-xs ${m3.divider}`}>
+                      <span>Save folder</span>
+                      <span className={m3.muted}>Downloads/Tubebify</span>
+                    </div>
+                  </div>
+
+                  {/* Simple App Updates Card */}
+                  <div className={`rounded-2xl border p-4 space-y-2.5 ${m3.surface}`}>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold">Tubebify</span>
+                      <span className={`tabular-nums ${m3.muted}`}>v1.0.0</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCheckAppUpdates}
+                      disabled={appUpdateChecking}
+                      className={`w-full rounded-xl py-2.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 ${m3.primary}`}
+                    >
+                      {appUpdateChecking ? 'Checking…' : 'Check for Updates'}
+                    </button>
+                  </div>
+
+                  {/* Collapsed Advanced Section */}
+                  <div className={`overflow-hidden rounded-2xl border ${m3.surface}`}>
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvanced((v) => !v)}
+                      className="flex w-full items-center justify-between px-4 py-3 text-xs font-semibold cursor-pointer"
+                    >
+                      <span>Advanced</span>
+                      {showAdvanced ? (
+                        <ChevronDown className={`h-4 w-4 ${m3.muted}`} />
+                      ) : (
+                        <ChevronRight className={`h-4 w-4 ${m3.muted}`} />
+                      )}
+                    </button>
+                    {showAdvanced && (
+                      <div className={`border-t px-4 pb-4 pt-3 space-y-2.5 text-xs ${m3.divider}`}>
+                        <div className="flex items-center justify-between">
+                          <span className={m3.muted}>Engine</span>
+                          <span className="font-mono text-[11px]">{engineVersion}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className={m3.muted}>Device type</span>
+                          <span className="font-mono text-[11px]">arm64-v8a</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleUpdateEngine}
+                          disabled={engineUpdating}
+                          className={`w-full rounded-xl border py-2 text-xs font-medium cursor-pointer disabled:opacity-60 ${m3.chipIdle}`}
+                        >
+                          {engineUpdating ? 'Updating…' : 'Update Engine'}
+                        </button>
+                        <input
+                          type="url"
+                          value={manifestUrl}
+                          onChange={(e) => setManifestUrl(e.target.value)}
+                          placeholder="Custom update URL (optional)"
+                          className={`w-full rounded-xl border px-2.5 py-1.5 text-[11px] outline-none focus:border-[#D4AF6A] ${m3.input}`}
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -1054,7 +1083,7 @@ export function DevicePreview({
                   >
                     <span
                       className={`flex h-7 w-14 items-center justify-center rounded-full transition-colors ${
-                        active ? m3.primaryContainer : 'hover:bg-slate-500/10'
+                        active ? m3.primaryContainer : 'hover:bg-white/5'
                       }`}
                     >
                       <Icon className="h-[17px] w-[17px]" />
@@ -1070,19 +1099,49 @@ export function DevicePreview({
 
           {/* Snackbar */}
           {snackbar && (
-            <div className="absolute bottom-[74px] left-3 right-3 z-20 rounded-xl bg-slate-900 px-3.5 py-2.5 text-xs text-white shadow-lg dark:bg-slate-100 dark:text-slate-900">
+            <div className="absolute bottom-[70px] left-3 right-3 z-20 rounded-xl border border-[#27272E] bg-[#1A1A1F] px-3.5 py-2 text-xs text-[#F4F3EF] shadow-lg text-center">
               {snackbar}
             </div>
           )}
 
-          {/* Simulated Android 13+ POST_NOTIFICATIONS Prompt */}
+          {/* App Update Dialog */}
+          {showAppUpdateDialog && (
+            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 p-5">
+              <div className={`w-full max-w-[290px] rounded-3xl border p-5 shadow-2xl space-y-2.5 ${m3.surface}`}>
+                <h3 className="text-sm font-semibold">New Version · 1.1.0</h3>
+                <p className={`text-xs ${m3.muted}`}>
+                  Faster Spotify matching and smoother background saves.
+                </p>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAppUpdateDialog(false)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${m3.muted}`}
+                  >
+                    Later
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAppUpdateDialog(false);
+                      showToast('Download started in browser');
+                    }}
+                    className={`rounded-xl px-4 py-1.5 text-xs font-semibold cursor-pointer ${m3.primary}`}
+                  >
+                    Download
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Notification Permission Prompt */}
           {showPermissionDialog && (
-            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/50 p-5">
-              <div className={`w-full max-w-[290px] rounded-3xl border p-5 text-center shadow-2xl ${m3.surface}`}>
-                <Bell className={`mx-auto h-7 w-7 ${m3.primaryText}`} />
-                <h3 className="mt-3 text-sm font-semibold">Allow MediaConverter to send you notifications?</h3>
-                <p className={`mt-1.5 text-[11px] ${m3.muted}`}>
-                  Android 13+ runtime prompt for persistent ForegroundService progress updates.
+            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/55 p-5">
+              <div className={`w-full max-w-[280px] rounded-3xl border p-5 text-center shadow-2xl ${m3.surface}`}>
+                <h3 className="text-sm font-semibold">Allow notifications?</h3>
+                <p className={`mt-1.5 text-xs ${m3.muted}`}>
+                  See download progress while using other apps.
                 </p>
                 <div className="mt-4 flex flex-col gap-2">
                   <button
@@ -1090,9 +1149,9 @@ export function DevicePreview({
                     onClick={() => {
                       setNotificationsGranted(true);
                       onDismissPermissionDialog();
-                      showToast('POST_NOTIFICATIONS granted.');
+                      showToast('Notifications on');
                     }}
-                    className={`w-full rounded-full py-2 text-xs font-semibold cursor-pointer ${m3.primary}`}
+                    className={`w-full rounded-xl py-2 text-xs font-semibold cursor-pointer ${m3.primary}`}
                   >
                     Allow
                   </button>
@@ -1101,22 +1160,22 @@ export function DevicePreview({
                     onClick={() => {
                       setNotificationsGranted(false);
                       onDismissPermissionDialog();
-                      showToast('Notifications muted.');
+                      showToast('Notifications off');
                     }}
-                    className={`w-full rounded-full border py-2 text-xs font-medium cursor-pointer ${m3.chipIdle}`}
+                    className={`w-full rounded-xl border py-2 text-xs font-medium cursor-pointer ${m3.chipIdle}`}
                   >
-                    Don&apos;t allow
+                    Not now
                   </button>
                 </div>
               </div>
             </div>
           )}
 
-          {/* Simulated FileProvider ACTION_VIEW preview */}
+          {/* Media Preview Dialog */}
           {openedMedia && (
-            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 p-5">
-              <div className={`w-full max-w-[300px] overflow-hidden rounded-3xl border shadow-2xl ${m3.surface}`}>
-                <div className="relative aspect-video bg-slate-900">
+            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/65 p-5">
+              <div className={`w-full max-w-[290px] overflow-hidden rounded-3xl border shadow-2xl ${m3.surface}`}>
+                <div className="relative aspect-video bg-black">
                   <img
                     src={openedMedia.thumbnail || SAMPLE_DRONE_THUMB}
                     alt={openedMedia.name}
@@ -1124,21 +1183,21 @@ export function DevicePreview({
                     className="h-full w-full object-cover opacity-85"
                   />
                   <div className="absolute inset-0 flex items-center justify-center bg-black/30">
-                    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-slate-900">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#D4AF6A] text-[#141008]">
                       <Play className="h-5 w-5 ml-0.5" />
                     </span>
                   </div>
                 </div>
                 <div className="p-4 space-y-2">
                   <p className="text-xs font-semibold leading-snug break-all">{openedMedia.name}</p>
-                  <p className={`text-[11px] ${m3.muted}`}>
-                    Launched via FileProvider + Intent.ACTION_VIEW ({openedMedia.extension.toUpperCase()})
+                  <p className={`text-[11px] tabular-nums ${m3.muted}`}>
+                    {openedMedia.extension.toUpperCase()} · {formatFileSize(openedMedia.sizeBytes)}
                   </p>
                   <div className="flex justify-end pt-1">
                     <button
                       type="button"
                       onClick={() => setOpenedMedia(null)}
-                      className={`rounded-full px-4 py-1.5 text-xs font-semibold cursor-pointer ${m3.primary}`}
+                      className={`rounded-xl px-4 py-1.5 text-xs font-semibold cursor-pointer ${m3.primary}`}
                     >
                       Close
                     </button>
@@ -1148,17 +1207,17 @@ export function DevicePreview({
             </div>
           )}
 
-          {/* Delete Confirmation Dialog */}
+          {/* Delete Confirmation */}
           {pendingDelete && (
-            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/55 p-5">
-              <div className={`w-full max-w-[290px] rounded-3xl border p-5 shadow-2xl ${m3.surface}`}>
+            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 p-5">
+              <div className={`w-full max-w-[280px] rounded-3xl border p-5 shadow-2xl ${m3.surface}`}>
                 <h3 className="text-sm font-semibold">
-                  {pendingDelete.kind === 'folder' ? 'Delete playlist folder?' : 'Delete file?'}
+                  {pendingDelete.kind === 'folder' ? 'Delete folder?' : 'Delete file?'}
                 </h3>
                 <p className={`mt-1.5 text-xs ${m3.muted}`}>
                   {pendingDelete.kind === 'folder'
-                    ? `Delete "${pendingDelete.item.name}" and all ${pendingDelete.item.children.length} files inside it?`
-                    : `Remove "${pendingDelete.item.name}" from Downloads/MediaConverter/?`}
+                    ? `Remove "${pendingDelete.item.name}" and its ${pendingDelete.item.children.length} files?`
+                    : `Remove "${pendingDelete.item.name}"?`}
                 </p>
                 <div className="mt-4 flex justify-end gap-2">
                   <button
@@ -1171,7 +1230,7 @@ export function DevicePreview({
                   <button
                     type="button"
                     onClick={confirmDelete}
-                    className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer"
+                    className="rounded-xl bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer"
                   >
                     Delete
                   </button>

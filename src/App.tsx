@@ -1,39 +1,47 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, Copy, Check, Download, Moon, Smartphone, Sun, Tablet } from 'lucide-react';
+import { ChevronDown, ChevronRight, Copy, Check, Download, Moon, Sun } from 'lucide-react';
 import { DevicePreview, FormFactor, PreviewConfigSnapshot } from './components/DevicePreview';
 import { CodeExplorer } from './components/CodeExplorer';
 import { ArchitectureView } from './components/ArchitectureView';
-import { androidProjectFiles, downloadAndroidProjectZip } from './data/androidProject';
+import { TubebifyLogo } from './components/TubebifyLogo';
+import { downloadAndroidProjectZip } from './data/androidProject';
 import {
   buildCliCommand,
   INITIAL_LIBRARY,
   LibraryEntry,
   OUTPUT_PRESETS,
-  SAMPLE_VIDEO_PREVIEW,
+  SAMPLE_SPOTIFY_PREVIEW,
   ThemePreference,
 } from './data/sampleMedia';
 
-type WorkspaceView = 'preview' | 'files' | 'architecture';
+type WorkspaceView = 'preview' | 'architecture' | 'files';
 
 export default function App() {
   const [view, setView] = useState<WorkspaceView>('preview');
-  const [studioDark, setStudioDark] = useState(false);
+  const [studioDark, setStudioDark] = useState(true);
   const [deviceThemePref, setDeviceThemePref] = useState<ThemePreference>('SYSTEM');
   const [formFactor, setFormFactor] = useState<FormFactor>('phone');
   const [showNotificationShade, setShowNotificationShade] = useState(false);
   const [showPermissionDialog, setShowPermissionDialog] = useState(false);
-  const [presetTrigger, setPresetTrigger] = useState<{ key: number; kind: 'video' | 'playlist' } | null>(null);
+  const [showDevTools, setShowDevTools] = useState(false);
+  const [presetTrigger, setPresetTrigger] = useState<{
+    key: number;
+    kind: 'video' | 'playlist' | 'spotify';
+  } | null>(null);
   const [library, setLibrary] = useState<LibraryEntry[]>(INITIAL_LIBRARY);
   const [downloadingZip, setDownloadingZip] = useState(false);
   const [copiedCli, setCopiedCli] = useState(false);
 
   const [config, setConfig] = useState<PreviewConfigSnapshot>({
-    url: SAMPLE_VIDEO_PREVIEW.url,
-    mode: 'SINGLE',
-    preset: OUTPUT_PRESETS.find((p) => p.id === 'video_1080p')!,
+    url: SAMPLE_SPOTIFY_PREVIEW.url,
+    mode: 'PLAYLIST',
+    preset: OUTPUT_PRESETS.find((p) => p.id === 'audio_mp3_320')!,
     playlistStart: '',
     playlistEnd: '',
     useAria2c: false,
+    playlistTitle: SAMPLE_SPOTIFY_PREVIEW.title,
+    isSpotify: true,
+    spotifyQuery: SAMPLE_SPOTIFY_PREVIEW.sampleTrackQuery,
   });
 
   useEffect(() => {
@@ -69,27 +77,26 @@ export default function App() {
   };
 
   const navLinks: { id: WorkspaceView; label: string }[] = [
-    { id: 'preview', label: 'Preview' },
-    { id: 'files', label: 'Project Files' },
-    { id: 'architecture', label: 'Architecture' },
+    { id: 'preview', label: 'App' },
+    { id: 'architecture', label: 'Get APK' },
+    { id: 'files', label: 'Files' },
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
-      {/* Strict 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-40 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-8 px-6 h-16">
-          {/* Zone 1: Single text wordmark */}
+    <div className="min-h-screen bg-[#FAF8F4] text-[#141311] dark:bg-[#09090B] dark:text-[#F4F3EF] transition-colors">
+      {/* Compact mobile-friendly 3-zone header */}
+      <header className="sticky top-0 z-40 border-b border-[#E4DDD0] dark:border-[#27272E] bg-[#FAF8F4]/95 dark:bg-[#09090B]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1160px] items-center justify-between gap-4 px-4 sm:px-6 h-14">
           <button
             type="button"
             onClick={() => setView('preview')}
-            className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2 font-display text-base sm:text-lg font-bold tracking-tight text-[#141311] dark:text-[#F4F3EF] whitespace-nowrap shrink-0 cursor-pointer"
           >
-            MediaConverter
+            <TubebifyLogo size={24} />
+            Tubebify
           </button>
 
-          {/* Zone 2: Concise single-line navigation links */}
-          <nav className="flex items-center gap-6 text-sm font-medium">
+          <nav className="flex items-center gap-4 sm:gap-6 text-xs sm:text-sm font-medium">
             {navLinks.map((link) => (
               <button
                 key={link.id}
@@ -97,8 +104,8 @@ export default function App() {
                 onClick={() => setView(link.id)}
                 className={`whitespace-nowrap shrink-0 pb-0.5 transition-colors cursor-pointer ${
                   view === link.id
-                    ? 'text-teal-700 dark:text-teal-300 border-b-2 border-teal-700 dark:border-teal-300'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                    ? 'text-[#9A7432] dark:text-[#D4AF6A] border-b-2 border-[#9A7432] dark:border-[#D4AF6A]'
+                    : 'text-[#69645A] hover:text-[#141311] dark:text-[#9C9A93] dark:hover:text-[#F4F3EF]'
                 }`}
               >
                 {link.label}
@@ -106,205 +113,158 @@ export default function App() {
             ))}
           </nav>
 
-          {/* Zone 3: Single primary action */}
           <button
             type="button"
             onClick={handleDownloadZip}
             disabled={downloadingZip}
-            className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 dark:bg-teal-500 dark:text-slate-950 dark:hover:bg-teal-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#9A7432] px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-semibold text-white hover:bg-[#826026] dark:bg-[#D4AF6A] dark:text-[#141008] dark:hover:bg-[#E8CC92] transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
           >
             <Download className="h-3.5 w-3.5" />
-            {downloadingZip ? 'Packaging…' : 'Download .zip'}
+            <span className="hidden sm:inline">{downloadingZip ? 'Saving…' : 'Export ZIP'}</span>
+            <span className="sm:hidden">{downloadingZip ? '…' : 'ZIP'}</span>
           </button>
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1440px] px-6 py-8">
+      <main className="mx-auto max-w-[1160px] px-4 sm:px-6 py-6 sm:py-8">
         {view === 'preview' && (
           <div className="space-y-6">
-            {/* Compact workspace toolbar below header */}
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
-              <div className="space-y-1">
-                <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                  Interactive Material 3 Preview
-                </h1>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Simulated preview of the native Kotlin &amp; Jetpack Compose app · {androidProjectFiles.length} Gradle source files included in export
-                </p>
+            {/* Quick sample strip + theme switch — clean, zero jargon */}
+            <div className="mx-auto flex max-w-[380px] flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                {(['spotify', 'video', 'playlist'] as const).map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    onClick={() => setPresetTrigger({ key: Date.now(), kind })}
+                    className="rounded-lg border border-[#E4DDD0] dark:border-[#27272E] bg-white dark:bg-[#111114] px-2.5 py-1.5 text-xs font-medium text-[#3A362E] dark:text-[#D8D6CF] hover:border-[#9A7432]/50 dark:hover:border-[#D4AF6A]/50 transition-colors cursor-pointer"
+                  >
+                    {kind === 'spotify' ? 'Spotify' : kind === 'video' ? 'Video' : 'Playlist'}
+                  </button>
+                ))}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setFormFactor('phone')}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                      formFactor === 'phone'
-                        ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
-                    }`}
-                  >
-                    <Smartphone className="h-3.5 w-3.5" />
-                    Phone
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFormFactor('tablet')}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                      formFactor === 'tablet'
-                        ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
-                    }`}
-                  >
-                    <Tablet className="h-3.5 w-3.5" />
-                    Tablet
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setStudioDark((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap transition-colors cursor-pointer"
-                >
-                  {studioDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-                  {studioDark ? 'Light' : 'Dark'}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setStudioDark((v) => !v)}
+                aria-label="Switch theme"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E4DDD0] dark:border-[#27272E] bg-white dark:bg-[#111114] px-2.5 py-1.5 text-xs font-medium text-[#3A362E] dark:text-[#D8D6CF] hover:bg-[#F1EDE5] dark:hover:bg-[#1A1A1F] transition-colors cursor-pointer"
+              >
+                {studioDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+                {studioDark ? 'Light' : 'Dark'}
+              </button>
             </div>
 
-            {/* Stage + Right Inspector */}
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-8 items-start">
-              <div className={formFactor === 'tablet' ? 'xl:col-span-12' : 'xl:col-span-7 flex justify-center'}>
-                <DevicePreview
-                  formFactor={formFactor}
-                  deviceDark={effectiveDeviceDark}
-                  themePreference={deviceThemePref}
-                  onDeviceThemeToggle={setDeviceThemePref}
-                  showNotificationShade={showNotificationShade}
-                  showPermissionDialog={showPermissionDialog}
-                  onDismissPermissionDialog={() => setShowPermissionDialog(false)}
-                  presetTrigger={presetTrigger}
-                  onConfigChange={handleConfigChange}
-                  library={library}
-                  onLibraryChange={setLibrary}
-                />
-              </div>
+            {/* Centered Phone Preview */}
+            <DevicePreview
+              formFactor={formFactor}
+              deviceDark={effectiveDeviceDark}
+              themePreference={deviceThemePref}
+              onDeviceThemeToggle={setDeviceThemePref}
+              showNotificationShade={showNotificationShade}
+              showPermissionDialog={showPermissionDialog}
+              onDismissPermissionDialog={() => setShowPermissionDialog(false)}
+              presetTrigger={presetTrigger}
+              onConfigChange={handleConfigChange}
+              library={library}
+              onLibraryChange={setLibrary}
+            />
 
-              <aside
-                className={`${
-                  formFactor === 'tablet'
-                    ? 'xl:col-span-12 grid grid-cols-1 lg:grid-cols-2 gap-6'
-                    : 'xl:col-span-5 space-y-6'
-                }`}
+            {/* Single quiet link to Get APK */}
+            <div className="mx-auto flex max-w-[380px] items-center justify-between pt-1 text-xs text-[#69645A] dark:text-[#9C9A93]">
+              <span>Ready to install on Android?</span>
+              <button
+                type="button"
+                onClick={() => setView('architecture')}
+                className="font-semibold text-[#9A7432] dark:text-[#D4AF6A] hover:underline cursor-pointer"
               >
-                {/* Live YoutubeDLRequest Inspector */}
-                <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Live Request Command
-                    </h2>
+                Get APK from phone →
+              </button>
+            </div>
+
+            {/* Optional Developer Details — collapsed by default */}
+            <div className="mx-auto max-w-[680px] overflow-hidden rounded-2xl border border-[#E4DDD0] dark:border-[#27272E] bg-white dark:bg-[#111114]">
+              <button
+                type="button"
+                onClick={() => setShowDevTools((v) => !v)}
+                className="flex w-full items-center justify-between px-4 py-3 text-xs font-medium text-[#69645A] dark:text-[#9C9A93] hover:text-[#141311] dark:hover:text-[#F4F3EF] transition-colors cursor-pointer"
+              >
+                <span>Developer options</span>
+                {showDevTools ? (
+                  <ChevronDown className="h-4 w-4" />
+                ) : (
+                  <ChevronRight className="h-4 w-4" />
+                )}
+              </button>
+              {showDevTools && (
+                <div className="border-t border-[#E4DDD0] dark:border-[#27272E] p-4 space-y-4">
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={handleCopyCli}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                      onClick={() => setFormFactor((f) => (f === 'phone' ? 'tablet' : 'phone'))}
+                      className="rounded-lg border border-[#E4DDD0] dark:border-[#2E2E36] px-3 py-1.5 text-xs font-medium cursor-pointer"
                     >
-                      {copiedCli ? <Check className="h-3 w-3 text-teal-600" /> : <Copy className="h-3 w-3" />}
-                      {copiedCli ? 'Copied' : 'Copy'}
+                      Layout: {formFactor === 'phone' ? 'Phone' : 'Tablet'}
                     </button>
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-400">
-                    Matches the exact <span className="font-mono text-[11px]">YoutubeDLRequest</span> built by <span className="font-mono text-[11px]">DownloadEngine.kt</span> as you change options inside the preview.
-                  </p>
-                  <pre className="studio-scroll overflow-x-auto rounded-xl bg-slate-950 p-3.5 font-mono text-[11px] leading-relaxed text-teal-300 whitespace-pre-wrap break-all">
-                    {cliCommand}
-                  </pre>
-                </section>
-
-                {/* Interactive Scenario Controls */}
-                <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Test Scenarios
-                  </h2>
-                  <div className="space-y-2.5">
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setPresetTrigger({ key: Date.now(), kind: 'video' })}
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                      >
-                        Load Single Video
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPresetTrigger({ key: Date.now(), kind: 'playlist' })}
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                      >
-                        Load Playlist (4)
-                      </button>
-                    </div>
                     <button
                       type="button"
                       onClick={() => setShowNotificationShade((v) => !v)}
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer text-left flex items-center justify-between"
+                      className="rounded-lg border border-[#E4DDD0] dark:border-[#2E2E36] px-3 py-1.5 text-xs font-medium cursor-pointer"
                     >
-                      <span>ForegroundService notification banner</span>
-                      <span className="text-[11px] text-teal-700 dark:text-teal-300 font-semibold">
-                        {showNotificationShade ? 'Shown' : 'Hidden'}
-                      </span>
+                      Notification: {showNotificationShade ? 'Shown' : 'Hidden'}
                     </button>
                     <button
                       type="button"
                       onClick={() => setShowPermissionDialog(true)}
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer text-left flex items-center justify-between"
+                      className="rounded-lg border border-[#E4DDD0] dark:border-[#2E2E36] px-3 py-1.5 text-xs font-medium cursor-pointer"
                     >
-                      <span>Trigger Android 13+ notification prompt</span>
-                      <Bell className="h-3.5 w-3.5 text-slate-400" />
+                      Preview permission prompt
                     </button>
                   </div>
 
-                  <div className="border-t border-slate-200 dark:border-slate-800 pt-3.5 flex items-center justify-between gap-3">
-                    <span className="text-xs text-slate-600 dark:text-slate-400">
-                      Ready to open in Android Studio?
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setView('files')}
-                      className="text-xs font-semibold text-teal-700 dark:text-teal-300 hover:underline whitespace-nowrap cursor-pointer"
-                    >
-                      Browse source files
-                    </button>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium">Download command</span>
+                      <button
+                        type="button"
+                        onClick={handleCopyCli}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#E4DDD0] dark:border-[#2E2E36] px-2 py-1 text-[11px] font-medium cursor-pointer"
+                      >
+                        {copiedCli ? <Check className="h-3 w-3 text-[#D4AF6A]" /> : <Copy className="h-3 w-3" />}
+                        {copiedCli ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                    <pre className="studio-scroll overflow-x-auto rounded-xl border border-[#27272E] bg-[#09090B] p-3 font-mono text-[11px] leading-relaxed text-[#E8CC92] whitespace-pre-wrap break-all">
+                      {cliCommand}
+                    </pre>
                   </div>
-                </section>
-              </aside>
+                </div>
+              )}
             </div>
+          </div>
+        )}
+
+        {view === 'architecture' && (
+          <div className="space-y-5">
+            <div className="space-y-1">
+              <h1 className="font-display text-2xl font-bold tracking-tight">Get Your APK</h1>
+              <p className="text-sm text-[#69645A] dark:text-[#9C9A93]">
+                Build and install Tubebify straight from your phone—no computer needed.
+              </p>
+            </div>
+            <ArchitectureView />
           </div>
         )}
 
         {view === 'files' && (
           <div className="space-y-5">
             <div className="space-y-1">
-              <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                Standalone Android Project Files
-              </h1>
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                Single-activity, single-module Gradle project written in Kotlin and Jetpack Compose Material 3.
+              <h1 className="font-display text-2xl font-bold tracking-tight">App Source Files</h1>
+              <p className="text-sm text-[#69645A] dark:text-[#9C9A93]">
+                Complete native Android Kotlin &amp; Compose project ready to build in GitHub Actions.
               </p>
             </div>
             <CodeExplorer />
-          </div>
-        )}
-
-        {view === 'architecture' && (
-          <div className="space-y-6">
-            <div className="space-y-1">
-              <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                Architecture &amp; Build Notes
-              </h1>
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                Dependencies, permissions, Scoped Storage handling, and foreground service lifecycle.
-              </p>
-            </div>
-            <ArchitectureView />
           </div>
         )}
       </main>

@@ -1,6 +1,7 @@
 package com.mediaconverter.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,12 +77,12 @@ fun LibraryScreen(
         ) {
             Column {
                 Text(
-                    text = "Downloads Library",
+                    text = "Library",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Downloads/MediaConverter/",
+                    text = "Downloads/Tubebify",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -119,7 +120,7 @@ fun LibraryScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Converted MP4, MP3, and M4A files and playlist folders will appear here.",
+                            text = "Your saved videos, music, and playlists appear here.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -163,7 +164,7 @@ fun LibraryScreen(
         AlertDialog(
             onDismissRequest = { pendingDeleteFile = null },
             title = { Text("Delete file?") },
-            text = { Text("Remove \"${file.name}\" from Downloads/MediaConverter/?") },
+            text = { Text("Remove \"${file.name}\" from Downloads/Tubebify/?") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -185,7 +186,7 @@ fun LibraryScreen(
     pendingDeleteFolder?.let { folder ->
         AlertDialog(
             onDismissRequest = { pendingDeleteFolder = null },
-            title = { Text("Delete playlist folder?") },
+            title = { Text("Delete folder?") },
             text = { Text("Delete \"${folder.name}\" and all ${folder.children.size} files inside it?") },
             confirmButton = {
                 TextButton(
@@ -215,7 +216,8 @@ private fun MediaFileCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(14.dp)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shape = RoundedCornerShape(16.dp)
     ) {
         MediaFileRow(
             item = item,
@@ -238,7 +240,8 @@ private fun PlaylistFolderCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(14.dp)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shape = RoundedCornerShape(16.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -252,7 +255,7 @@ private fun PlaylistFolderCard(
                     imageVector = Icons.Outlined.Folder,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(26.dp)
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -280,7 +283,7 @@ private fun PlaylistFolderCard(
 
             AnimatedVisibility(visible = expanded) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    HorizontalDivider()
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                     folder.children.forEachIndexed { idx, child ->
                         MediaFileRow(
                             item = child,
@@ -289,7 +292,10 @@ private fun PlaylistFolderCard(
                             onDelete = { onDeleteChild(child) }
                         )
                         if (idx < folder.children.lastIndex) {
-                            HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                color = MaterialTheme.colorScheme.outline
+                            )
                         }
                     }
                 }
@@ -316,7 +322,7 @@ private fun MediaFileRow(
             imageVector = if (item.extension == "mp4") Icons.Outlined.VideoFile else Icons.Outlined.AudioFile,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(24.dp)
+            modifier = Modifier.size(22.dp)
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {

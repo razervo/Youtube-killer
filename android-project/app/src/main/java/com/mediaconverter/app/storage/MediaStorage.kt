@@ -18,7 +18,7 @@ import java.io.File
 
 object MediaStorage {
 
-    const val ROOT_FOLDER_NAME = "MediaConverter"
+    const val ROOT_FOLDER_NAME = "Tubebify"
     private val SUPPORTED_EXTENSIONS = setOf("mp4", "mp3", "m4a")
 
     fun sanitizeFolderName(raw: String): String {

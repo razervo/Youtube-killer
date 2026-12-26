@@ -17,6 +17,7 @@ import com.mediaconverter.app.model.ActiveDownloadState
 import com.mediaconverter.app.model.DownloadMode
 import com.mediaconverter.app.model.DownloadRequestConfig
 import com.mediaconverter.app.model.OutputPreset
+import com.mediaconverter.app.model.SpotifyTrack
 import com.mediaconverter.app.storage.MediaStorage
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CancellationException
@@ -30,6 +31,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 
 class DownloadForegroundService : Service() {
@@ -50,12 +53,13 @@ class DownloadForegroundService : Service() {
         when (intent?.action) {
             ACTION_START -> {
                 val url = intent.getStringExtra(EXTRA_URL).orEmpty()
-                val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "Media Download" }
+                val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "Tubebify Download" }
                 val modeName = intent.getStringExtra(EXTRA_MODE) ?: DownloadMode.SINGLE.name
                 val presetId = intent.getStringExtra(EXTRA_PRESET_ID)
                 val startIdx = intent.getIntExtra(EXTRA_PLAYLIST_START, -1).takeIf { it > 0 }
                 val endIdx = intent.getIntExtra(EXTRA_PLAYLIST_END, -1).takeIf { it > 0 }
                 val useAria2c = intent.getBooleanExtra(EXTRA_USE_ARIA2C, false)
+                val spotifyTracks = decodeSpotifyTracks(intent.getStringExtra(EXTRA_SPOTIFY_TRACKS_JSON))
 
                 val config = DownloadRequestConfig(
                     url = url,
@@ -64,7 +68,8 @@ class DownloadForegroundService : Service() {
                     preset = OutputPreset.byId(presetId),
                     playlistStart = startIdx,
                     playlistEnd = endIdx,
-                    useAria2c = useAria2c
+                    useAria2c = useAria2c,
+                    spotifyTracks = spotifyTracks
                 )
                 startDownloadJob(config)
             }
@@ -81,7 +86,7 @@ class DownloadForegroundService : Service() {
             return
         }
 
-        val processId = "mc_${UUID.randomUUID().toString().take(8)}"
+        val processId = "tb_${UUID.randomUUID().toString().take(8)}"
         activeProcessId = processId
 
         _downloadState.value = ActiveDownloadState(
@@ -90,12 +95,16 @@ class DownloadForegroundService : Service() {
             title = config.title,
             progressPercent = 0f,
             etaSeconds = -1L,
-            statusLine = "Preparing download…"
+            statusLine = if (config.spotifyTracks.isNotEmpty()) {
+                "Matching Spotify metadata via yt-dlp…"
+            } else {
+                "Preparing download…"
+            }
         )
 
         val initialNotification = buildNotification(
             title = config.title,
-            contentText = "Preparing download…",
+            contentText = _downloadState.value.statusLine,
             progress = 0,
             indeterminate = true,
             processId = processId
@@ -114,51 +123,115 @@ class DownloadForegroundService : Service() {
         activeJob = serviceScope.launch {
             val stagingDir = MediaStorage.createStagingDir(applicationContext, processId)
             try {
-                val request = DownloadEngine.buildDownloadRequest(config, stagingDir)
                 var lastNotifTime = 0L
 
-                YoutubeDL.getInstance().execute(request, processId) { progress, etaInSeconds, line ->
-                    val parsedTrack = DownloadEngine.parsePlaylistProgress(line)
-                    val safePercent = progress.coerceIn(0f, 100f)
+                if (config.spotifyTracks.isNotEmpty()) {
+                    // Apply optional playlist range bounds for Spotify albums/playlists
+                    val startOffset = ((config.playlistStart ?: 1) - 1).coerceIn(0, config.spotifyTracks.lastIndex)
+                    val endOffset = (config.playlistEnd ?: config.spotifyTracks.size)
+                        .coerceIn(startOffset + 1, config.spotifyTracks.size)
+                    val queue = config.spotifyTracks.subList(startOffset, endOffset)
+                    val total = queue.size
 
-                    _downloadState.update { current ->
-                        current.copy(
-                            progressPercent = if (safePercent > 0f) safePercent else current.progressPercent,
-                            etaSeconds = etaInSeconds,
-                            statusLine = line.ifBlank { current.statusLine },
-                            currentTrackIndex = parsedTrack?.first ?: current.currentTrackIndex,
-                            totalTracks = parsedTrack?.second ?: current.totalTracks
-                        )
-                    }
+                    queue.forEachIndexed { idx, track ->
+                        val trackNumber = startOffset + idx + 1
+                        val trackPid = "${processId}_${idx}"
+                        activeProcessId = trackPid
 
-                    val now = System.currentTimeMillis()
-                    if (now - lastNotifTime >= 500L || safePercent >= 100f) {
-                        lastNotifTime = now
-                        val state = _downloadState.value
-                        val trackPrefix = if (state.currentTrackIndex != null && state.totalTracks != null) {
-                            "[${state.currentTrackIndex}/${state.totalTracks}] "
-                        } else {
-                            ""
-                        }
-                        val etaText = if (etaInSeconds > 0) " · ETA ${etaInSeconds}s" else ""
-                        notificationManager.notify(
-                            NOTIFICATION_ID,
-                            buildNotification(
-                                title = config.title,
-                                contentText = "$trackPrefix${safePercent.toInt()}%$etaText",
-                                progress = safePercent.toInt(),
-                                indeterminate = safePercent <= 0f,
-                                processId = processId
+                        _downloadState.update {
+                            it.copy(
+                                currentTrackIndex = idx + 1,
+                                totalTracks = total,
+                                statusLine = "Matching [${idx + 1}/$total]: ${track.artist} - ${track.title}"
                             )
+                        }
+
+                        val request = DownloadEngine.buildSpotifyTrackRequest(
+                            track = track,
+                            trackIndex = if (config.mode == DownloadMode.PLAYLIST) trackNumber else null,
+                            preset = config.preset,
+                            useAria2c = config.useAria2c,
+                            outputDir = stagingDir
                         )
+
+                        YoutubeDL.getInstance().execute(request, trackPid) { progress, etaInSeconds, line ->
+                            val trackFraction = (progress.coerceIn(0f, 100f)) / 100f
+                            val overallPercent = (((idx + trackFraction) / total.toFloat()) * 100f).coerceIn(0f, 99f)
+
+                            _downloadState.update { current ->
+                                current.copy(
+                                    progressPercent = overallPercent,
+                                    etaSeconds = etaInSeconds,
+                                    statusLine = line.ifBlank { current.statusLine },
+                                    currentTrackIndex = idx + 1,
+                                    totalTracks = total
+                                )
+                            }
+
+                            val now = System.currentTimeMillis()
+                            if (now - lastNotifTime >= 500L) {
+                                lastNotifTime = now
+                                val etaText = if (etaInSeconds > 0) " · ETA ${etaInSeconds}s" else ""
+                                notificationManager.notify(
+                                    NOTIFICATION_ID,
+                                    buildNotification(
+                                        title = config.title,
+                                        contentText = "[${idx + 1}/$total] ${overallPercent.toInt()}%$etaText",
+                                        progress = overallPercent.toInt(),
+                                        indeterminate = false,
+                                        processId = trackPid
+                                    )
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    val request = DownloadEngine.buildDownloadRequest(config, stagingDir)
+
+                    YoutubeDL.getInstance().execute(request, processId) { progress, etaInSeconds, line ->
+                        val parsedTrack = DownloadEngine.parsePlaylistProgress(line)
+                        val safePercent = progress.coerceIn(0f, 100f)
+
+                        _downloadState.update { current ->
+                            current.copy(
+                                progressPercent = if (safePercent > 0f) safePercent else current.progressPercent,
+                                etaSeconds = etaInSeconds,
+                                statusLine = line.ifBlank { current.statusLine },
+                                currentTrackIndex = parsedTrack?.first ?: current.currentTrackIndex,
+                                totalTracks = parsedTrack?.second ?: current.totalTracks
+                            )
+                        }
+
+                        val now = System.currentTimeMillis()
+                        if (now - lastNotifTime >= 500L || safePercent >= 100f) {
+                            lastNotifTime = now
+                            val state = _downloadState.value
+                            val trackPrefix = if (state.currentTrackIndex != null && state.totalTracks != null) {
+                                "[${state.currentTrackIndex}/${state.totalTracks}] "
+                            } else {
+                                ""
+                            }
+                            val etaText = if (etaInSeconds > 0) " · ETA ${etaInSeconds}s" else ""
+                            notificationManager.notify(
+                                NOTIFICATION_ID,
+                                buildNotification(
+                                    title = config.title,
+                                    contentText = "$trackPrefix${safePercent.toInt()}%$etaText",
+                                    progress = safePercent.toInt(),
+                                    indeterminate = safePercent <= 0f,
+                                    processId = processId
+                                )
+                            )
+                        }
                     }
                 }
 
+                val isFolder = config.mode == DownloadMode.PLAYLIST || config.spotifyTracks.size > 1
                 _downloadState.update {
                     it.copy(
                         progressPercent = 99f,
                         statusLine = "Saving to ${MediaStorage.getRelativeDisplayPath(
-                            if (config.mode == DownloadMode.PLAYLIST) config.title else null
+                            if (isFolder) config.title else null
                         )}"
                     )
                 }
@@ -166,13 +239,13 @@ class DownloadForegroundService : Service() {
                 val savedFiles = MediaStorage.exportStagedFiles(
                     context = applicationContext,
                     stagingDir = stagingDir,
-                    playlistTitle = if (config.mode == DownloadMode.PLAYLIST) config.title else null
+                    playlistTitle = if (isFolder) config.title else null
                 )
 
                 val summary = if (savedFiles.isEmpty()) {
                     "Finished, no supported media files found."
                 } else {
-                    "Saved ${savedFiles.size} file${if (savedFiles.size == 1) "" else "s"} to Downloads/MediaConverter/"
+                    "Saved ${savedFiles.size} file${if (savedFiles.size == 1) "" else "s"} to Downloads/Tubebify/"
                 }
 
                 _downloadState.value = ActiveDownloadState(
@@ -287,12 +360,12 @@ class DownloadForegroundService : Service() {
     }
 
     companion object {
-        const val CHANNEL_ID = "mediaconverter_downloads"
+        const val CHANNEL_ID = "tubebify_downloads"
         const val NOTIFICATION_ID = 1001
         const val COMPLETION_NOTIFICATION_ID = 1002
 
-        const val ACTION_START = "com.mediaconverter.app.action.START_DOWNLOAD"
-        const val ACTION_CANCEL = "com.mediaconverter.app.action.CANCEL_DOWNLOAD"
+        const val ACTION_START = "app.tubebify.media.action.START_DOWNLOAD"
+        const val ACTION_CANCEL = "app.tubebify.media.action.CANCEL_DOWNLOAD"
 
         private const val EXTRA_URL = "extra_url"
         private const val EXTRA_TITLE = "extra_title"
@@ -301,6 +374,7 @@ class DownloadForegroundService : Service() {
         private const val EXTRA_PLAYLIST_START = "extra_playlist_start"
         private const val EXTRA_PLAYLIST_END = "extra_playlist_end"
         private const val EXTRA_USE_ARIA2C = "extra_use_aria2c"
+        private const val EXTRA_SPOTIFY_TRACKS_JSON = "extra_spotify_tracks_json"
         private const val EXTRA_PROCESS_ID = "extra_process_id"
 
         private val _downloadState = MutableStateFlow(ActiveDownloadState())
@@ -320,6 +394,9 @@ class DownloadForegroundService : Service() {
                 config.playlistStart?.let { putExtra(EXTRA_PLAYLIST_START, it) }
                 config.playlistEnd?.let { putExtra(EXTRA_PLAYLIST_END, it) }
                 putExtra(EXTRA_USE_ARIA2C, config.useAria2c)
+                if (config.spotifyTracks.isNotEmpty()) {
+                    putExtra(EXTRA_SPOTIFY_TRACKS_JSON, encodeSpotifyTracks(config.spotifyTracks))
+                }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -335,6 +412,43 @@ class DownloadForegroundService : Service() {
                 putExtra(EXTRA_PROCESS_ID, processId)
             }
             context.startService(intent)
+        }
+
+        private fun encodeSpotifyTracks(tracks: List<SpotifyTrack>): String {
+            val arr = JSONArray()
+            tracks.forEach { t ->
+                arr.put(
+                    JSONObject().apply {
+                        put("title", t.title)
+                        put("artist", t.artist)
+                        put("album", t.album)
+                        if (t.coverUrl != null) put("coverUrl", t.coverUrl)
+                        if (t.durationMs != null) put("durationMs", t.durationMs)
+                    }
+                )
+            }
+            return arr.toString()
+        }
+
+        private fun decodeSpotifyTracks(raw: String?): List<SpotifyTrack> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return runCatching {
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        add(
+                            SpotifyTrack(
+                                title = obj.optString("title"),
+                                artist = obj.optString("artist"),
+                                album = obj.optString("album"),
+                                coverUrl = obj.optString("coverUrl").takeIf { it.isNotBlank() },
+                                durationMs = obj.optLong("durationMs", -1L).takeIf { it > 0 }
+                            )
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
         }
     }
 }

@@ -13,6 +13,14 @@ enum class MediaCategory(val label: String) {
     AUDIO("Audio (MP3 / M4A)")
 }
 
+enum class MediaSourceType(val label: String) {
+    VIDEO("Single Video"),
+    PLAYLIST("Playlist"),
+    SPOTIFY_TRACK("Spotify Track"),
+    SPOTIFY_ALBUM("Spotify Album"),
+    SPOTIFY_PLAYLIST("Spotify Playlist")
+}
+
 enum class OutputPreset(
     val id: String,
     val label: String,
@@ -99,14 +107,27 @@ enum class EngineUpdateState {
     FAILED
 }
 
+data class SpotifyTrack(
+    val title: String,
+    val artist: String,
+    val album: String,
+    val coverUrl: String? = null,
+    val durationMs: Long? = null
+) {
+    val searchQuery: String
+        get() = listOf(artist, title).filter { it.isNotBlank() }.joinToString(" - ") + " audio"
+}
+
 data class MediaPreview(
     val url: String,
     val title: String,
     val uploader: String,
     val thumbnailUrl: String?,
+    val sourceType: MediaSourceType,
     val isPlaylist: Boolean,
     val playlistCount: Int,
-    val durationSeconds: Long?
+    val durationSeconds: Long?,
+    val spotifyTracks: List<SpotifyTrack> = emptyList()
 )
 
 data class DownloadRequestConfig(
@@ -116,7 +137,8 @@ data class DownloadRequestConfig(
     val preset: OutputPreset,
     val playlistStart: Int?,
     val playlistEnd: Int?,
-    val useAria2c: Boolean
+    val useAria2c: Boolean,
+    val spotifyTracks: List<SpotifyTrack> = emptyList()
 )
 
 data class ActiveDownloadState(
@@ -131,6 +153,26 @@ data class ActiveDownloadState(
     val lastCompletedMessage: String? = null,
     val errorMessage: String? = null
 )
+
+data class AppUpdateInfo(
+    val versionCode: Int,
+    val versionName: String,
+    val changelog: String,
+    val minSdk: Int,
+    val abi: String,
+    val downloadUrl: String,
+    val sizeBytes: Long,
+    val sha256: String
+)
+
+sealed interface AppUpdateState {
+    data object Idle : AppUpdateState
+    data object NotConfigured : AppUpdateState
+    data object Checking : AppUpdateState
+    data class UpToDate(val currentVersion: String) : AppUpdateState
+    data class UpdateAvailable(val info: AppUpdateInfo) : AppUpdateState
+    data class Error(val message: String) : AppUpdateState
+}
 
 sealed interface LibraryEntry {
     val id: String

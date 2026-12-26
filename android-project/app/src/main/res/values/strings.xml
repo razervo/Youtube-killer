@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">MediaConverter</string>
+    <!-- app_name is generated dynamically via resValue("string", "app_name", APP_NAME) in build.gradle.kts -->
     <string name="download_channel_name">Active Downloads</string>
-    <string name="download_channel_description">Shows live progress while videos, playlists, and audio are downloaded and converted on-device.</string>
+    <string name="download_channel_description">Shows live progress while videos, playlists, and Spotify tracks are downloaded and converted on-device.</string>
 </resources>

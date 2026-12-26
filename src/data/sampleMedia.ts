@@ -1,5 +1,11 @@
 export type DownloadMode = 'SINGLE' | 'PLAYLIST';
 export type MediaCategory = 'VIDEO' | 'AUDIO';
+export type MediaSourceType =
+  | 'VIDEO'
+  | 'PLAYLIST'
+  | 'SPOTIFY_TRACK'
+  | 'SPOTIFY_ALBUM'
+  | 'SPOTIFY_PLAYLIST';
 export type ThemePreference = 'SYSTEM' | 'LIGHT' | 'DARK';
 
 export interface OutputPreset {
@@ -72,9 +78,11 @@ export interface MediaPreview {
   title: string;
   uploader: string;
   thumbnail: string;
+  sourceType: MediaSourceType;
   isPlaylist: boolean;
   playlistCount: number;
   durationLabel: string;
+  sampleTrackQuery?: string;
 }
 
 export interface LibraryFileItem {
@@ -101,6 +109,7 @@ export const SAMPLE_VIDEO_PREVIEW: MediaPreview = {
   title: 'Late Night Analog Synth Session — Live Studio Jam',
   uploader: 'Field & Tape Audio',
   thumbnail: '/src/assets/images/thumb_studio_session_1798225528278.jpg',
+  sourceType: 'VIDEO',
   isPlaylist: false,
   playlistCount: 0,
   durationLabel: '14:28',
@@ -111,9 +120,22 @@ export const SAMPLE_PLAYLIST_PREVIEW: MediaPreview = {
   title: 'Rainy Tokyo Dusk — Ambient Field Recordings',
   uploader: 'Kyoto Sound Archive',
   thumbnail: '/src/assets/images/thumb_urban_lofi_1798225527958.jpg',
+  sourceType: 'PLAYLIST',
   isPlaylist: true,
   playlistCount: 4,
   durationLabel: '4 videos',
+};
+
+export const SAMPLE_SPOTIFY_PREVIEW: MediaPreview = {
+  url: 'https://open.spotify.com/playlist/37i9dQZF1DX8Uebhn9wzrS',
+  title: 'After Hours Analog — Late Night Selects',
+  uploader: 'Curated Public Playlist',
+  thumbnail: '/src/assets/images/thumb_studio_session_1798225528278.jpg',
+  sourceType: 'SPOTIFY_PLAYLIST',
+  isPlaylist: true,
+  playlistCount: 4,
+  durationLabel: '4 tracks',
+  sampleTrackQuery: 'Field & Tape - Midnight Tape Loop audio',
 };
 
 export const SAMPLE_DRONE_THUMB = '/src/assets/images/thumb_alpine_drone_1798225530215.jpg';
@@ -181,14 +203,46 @@ export function buildCliCommand(params: {
   playlistEnd: string;
   useAria2c: boolean;
   playlistTitle?: string;
+  isSpotify?: boolean;
+  spotifyQuery?: string;
 }): string {
+  const safeFolder = (params.playlistTitle || 'Playlist').replace(/[\\/:*?"<>|]/g, '_');
+
+  if (params.isSpotify) {
+    const out =
+      params.mode === 'PLAYLIST'
+        ? `Downloads/Tubebify/${safeFolder}/%02d - %(title)s.%(ext)s`
+        : 'Downloads/Tubebify/%(title)s.%(ext)s';
+    const parts = [
+      'yt-dlp',
+      '--no-mtime',
+      '--no-playlist',
+      '-o',
+      `"${out}"`,
+      '-x',
+      '--audio-format',
+      params.preset.audioFormat || 'mp3',
+      '--audio-quality',
+      params.preset.audioQuality || '320K',
+      '--embed-thumbnail',
+      '--add-metadata',
+      '--postprocessor-args',
+      '"ffmpeg:-metadata title=... -metadata artist=... -metadata album=..."',
+    ];
+    if (params.useAria2c) {
+      parts.push('--downloader', 'libaria2c.so', '--downloader-args', '"aria2c:-x 4 -s 4 -k 1M"');
+    }
+    parts.push(`"ytsearch1:${params.spotifyQuery || 'Artist - Track Title audio'}"`);
+    return parts.join(' ');
+  }
+
   const safeUrl = params.url.trim() || 'https://...';
   const parts: string[] = ['yt-dlp', '--no-mtime'];
 
   const folder =
     params.mode === 'PLAYLIST'
-      ? `Downloads/MediaConverter/${(params.playlistTitle || 'Playlist').replace(/[\\/:*?"<>|]/g, '_')}/%(playlist_index)02d - %(title).120B.%(ext)s`
-      : 'Downloads/MediaConverter/%(title).120B.%(ext)s';
+      ? `Downloads/Tubebify/${safeFolder}/%(playlist_index)02d - %(title).120B.%(ext)s`
+      : 'Downloads/Tubebify/%(title).120B.%(ext)s';
 
   parts.push('-o', `"${folder}"`);
 
@@ -219,7 +273,7 @@ export function buildCliCommand(params: {
   }
 
   if (params.useAria2c) {
-    parts.push('--downloader', 'libaria2c.so', '--downloader-args', `"aria2c:-x 4 -s 4 -k 1M"`);
+    parts.push('--downloader', 'libaria2c.so', '--downloader-args', '"aria2c:-x 4 -s 4 -k 1M"');
   }
 
   parts.push(`"${safeUrl}"`);

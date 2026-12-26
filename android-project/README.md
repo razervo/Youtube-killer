@@ -1,17 +1,14 @@
-# MediaConverter (Android — Kotlin + Jetpack Compose)
+# Tubebify (Android — Kotlin + Jetpack Compose)
 
-Standalone on-device Video & Playlist Downloader and Media Converter built with Kotlin, Jetpack Compose, Material 3, and `youtubedl-android` (`0.18.1`) with embedded `FFmpeg` and `Aria2c`.
+Standalone on-device Video, Playlist, and Spotify Metadata Matcher & Media Converter built with Kotlin, Jetpack Compose, Material 3 (Obsidian & Brushed Champagne Gold), and `youtubedl-android` (`0.18.1`) with embedded `FFmpeg` and `Aria2c`.
 
-## Architecture
-- Single-activity (`MainActivity.kt`), single-module (`:app`) Gradle project.
-- 100% Jetpack Compose UI with Material 3 (no XML layouts, no Fragments).
-- No custom C/C++ NDK code (only `abiFilters` + `useLegacyPackaging = true` for prebuilt engine binaries).
-- Responsive phone (`NavigationBar`, single-column) and tablet (`NavigationRail`, two-pane) layouts.
-- On-device engine init and STABLE channel updates on `Dispatchers.IO`.
-- Background downloads via `DownloadForegroundService` (`foregroundServiceType="dataSync"`) with live progress notification and Cancel action (`destroyProcessById`).
-- Scoped Storage export to `Downloads/MediaConverter/` (and `Downloads/MediaConverter/<PlaylistTitle>/`) using `MediaStore.Downloads` on API 29+, direct write on API <= 28, `MediaScannerConnection.scanFile`, and `FileProvider` for opening/sharing.
+## Features
+- Single-activity (`MainActivity.kt`), single-module (`:app`) Gradle project, 100% Jetpack Compose UI.
+- Adaptive obsidian & brushed champagne gold launcher icon + Android 13+ monochrome layer + AndroidX SplashScreen.
+- YouTube/video/playlist downloads (`MP4` Best/1080p/720p/480p and `MP3`/`M4A`) + public Spotify track/album/playlist matching via `yt-dlp` search with embedded artwork and metadata tags (no DRM bypass, login, or API key).
+- `DownloadForegroundService` (`dataSync`) with persistent notification and Cancel (`destroyProcessById`).
+- Scoped Storage export to `Downloads/Tubebify/` (`MediaStore.Downloads` + `MediaScannerConnection.scanFile`) and `FileProvider` open/share.
+- Production R8 minification & resource shrinking, persistent keystore signing via GitHub Secrets / `keystore.properties`, multi-ABI split APKs + universal APK with deterministic `versionCode` offsets.
+- Vendor-neutral HTTPS `update.json` checker & ready-to-host static download portal (`distribution/`).
 
-## How to Build
-1. Open this folder (`android-project/`) in Android Studio Ladybug (2024.2+) or newer.
-2. Let Gradle sync dependencies from Maven Central and Google Maven.
-3. Connect an Android device or emulator (API 24+) and press **Run**.
+See `distribution/HOSTING.md` for keystore creation, CI secrets, and free static hosting instructions.

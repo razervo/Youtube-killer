@@ -1,0 +1,21 @@
+{
+  "appName": "Tubebify",
+  "versionCode": 10,
+  "versionName": "1.0.0",
+  "minSdk": 24,
+  "changelog": "Initial public release with obsidian & champagne gold UI, video/playlist downloads, and Spotify metadata matching.",
+  "apks": {
+    "arm64-v8a": {
+      "fileName": "Tubebify-v1.0.0-arm64-v8a.apk",
+      "url": "https://your-domain.example/apks/Tubebify-v1.0.0-arm64-v8a.apk",
+      "sizeBytes": 54000000,
+      "sha256": "REPLACE_WITH_CI_GENERATED_SHA256"
+    },
+    "universal": {
+      "fileName": "Tubebify-v1.0.0-universal.apk",
+      "url": "https://your-domain.example/apks/Tubebify-v1.0.0-universal.apk",
+      "sizeBytes": 168000000,
+      "sha256": "REPLACE_WITH_CI_GENERATED_SHA256"
+    }
+  }
+}

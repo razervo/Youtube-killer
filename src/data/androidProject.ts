@@ -5,7 +5,7 @@ export interface ProjectFile {
   path: string;
   name: string;
   content: string;
-  language: 'kotlin' | 'xml' | 'toml' | 'properties' | 'markdown' | 'proguard' | 'text';
+  language: 'kotlin' | 'xml' | 'toml' | 'properties' | 'markdown' | 'proguard' | 'json' | 'html' | 'yaml' | 'text';
   folder: string;
 }
 
@@ -16,6 +16,9 @@ function detectLanguage(path: string): ProjectFile['language'] {
   if (path.endsWith('.properties')) return 'properties';
   if (path.endsWith('.md')) return 'markdown';
   if (path.endsWith('.pro')) return 'proguard';
+  if (path.endsWith('.json')) return 'json';
+  if (path.endsWith('.html')) return 'html';
+  if (path.endsWith('.yml') || path.endsWith('.yaml')) return 'yaml';
   return 'text';
 }
 
@@ -36,7 +39,7 @@ export const androidProjectFiles: ProjectFile[] = Object.entries(filesMap)
 
 export async function downloadAndroidProjectZip(): Promise<number> {
   const zip = new JSZip();
-  const root = zip.folder('MediaConverter');
+  const root = zip.folder('Tubebify');
   if (!root) return 0;
 
   for (const file of androidProjectFiles) {
@@ -47,7 +50,7 @@ export async function downloadAndroidProjectZip(): Promise<number> {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'MediaConverter-Android-Kotlin-Compose.zip';
+  link.download = 'Tubebify-Android-Kotlin-Compose.zip';
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

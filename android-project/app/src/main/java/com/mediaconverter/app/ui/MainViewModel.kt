@@ -5,9 +5,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.mediaconverter.app.BuildConfig
+import com.mediaconverter.app.engine.AppUpdateChecker
 import com.mediaconverter.app.engine.DownloadEngine
 import com.mediaconverter.app.engine.DownloadForegroundService
 import com.mediaconverter.app.model.ActiveDownloadState
+import com.mediaconverter.app.model.AppUpdateState
 import com.mediaconverter.app.model.DownloadMode
 import com.mediaconverter.app.model.DownloadRequestConfig
 import com.mediaconverter.app.model.EngineState
@@ -15,6 +18,7 @@ import com.mediaconverter.app.model.EngineUpdateState
 import com.mediaconverter.app.model.LibraryEntry
 import com.mediaconverter.app.model.MediaCategory
 import com.mediaconverter.app.model.MediaPreview
+import com.mediaconverter.app.model.MediaSourceType
 import com.mediaconverter.app.model.OutputPreset
 import com.mediaconverter.app.model.ThemePreference
 import com.mediaconverter.app.storage.MediaStorage
@@ -31,6 +35,8 @@ data class MainUiState(
     val engineState: EngineState = EngineState.Initializing,
     val updateState: EngineUpdateState = EngineUpdateState.IDLE,
     val updateMessage: String? = null,
+    val appUpdateState: AppUpdateState = AppUpdateState.Idle,
+    val customManifestUrl: String = BuildConfig.UPDATE_MANIFEST_URL,
     val urlInput: String = "",
     val isAnalyzing: Boolean = false,
     val preview: MediaPreview? = null,
@@ -40,7 +46,7 @@ data class MainUiState(
     val selectedCategory: MediaCategory = MediaCategory.VIDEO,
     val selectedPreset: OutputPreset = OutputPreset.VIDEO_1080P,
     val useAria2c: Boolean = false,
-    val themePreference: ThemePreference = ThemePreference.SYSTEM,
+    val themePreference: ThemePreference = ThemePreference.DARK,
     val libraryItems: List<LibraryEntry> = emptyList(),
     val isScanningLibrary: Boolean = false,
     val activeDownload: ActiveDownloadState = ActiveDownloadState()
@@ -92,7 +98,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateExtractionEngine() {
         if (_uiState.value.updateState == EngineUpdateState.UPDATING) return
         viewModelScope.launch {
-            _uiState.update { it.copy(updateState = EngineUpdateState.UPDATING, updateMessage = "Checking STABLE channel…") }
+            _uiState.update {
+                it.copy(
+                    updateState = EngineUpdateState.UPDATING,
+                    updateMessage = "Checking STABLE channel…"
+                )
+            }
             val (status, message) = DownloadEngine.updateEngine(getApplication())
             _uiState.update { it.copy(updateState = status, updateMessage = message) }
             _snackbarEvents.emit(message)
@@ -100,6 +111,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 initializeEngine()
             }
         }
+    }
+
+    fun onManifestUrlChange(value: String) {
+        _uiState.update { it.copy(customManifestUrl = value) }
+    }
+
+    fun checkForAppUpdates() {
+        if (_uiState.value.appUpdateState == AppUpdateState.Checking) return
+        val url = _uiState.value.customManifestUrl.trim()
+        viewModelScope.launch {
+            _uiState.update { it.copy(appUpdateState = AppUpdateState.Checking) }
+            val result = AppUpdateChecker.checkForUpdates(url)
+            _uiState.update { it.copy(appUpdateState = result) }
+            when (result) {
+                AppUpdateState.NotConfigured ->
+                    _snackbarEvents.emit("Add your HTTPS update.json URL in Settings first.")
+                is AppUpdateState.UpToDate ->
+                    _snackbarEvents.emit("Tubebify ${result.currentVersion} is up to date.")
+                is AppUpdateState.Error ->
+                    _snackbarEvents.emit(result.message)
+                else -> Unit
+            }
+        }
+    }
+
+    fun dismissAppUpdateDialog() {
+        _uiState.update { it.copy(appUpdateState = AppUpdateState.Idle) }
     }
 
     fun onUrlChange(value: String) {
@@ -126,10 +164,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun analyzeUrl() {
         val url = _uiState.value.urlInput.trim()
         if (url.isBlank()) {
-            viewModelScope.launch { _snackbarEvents.emit("Enter a video or playlist URL first.") }
+            viewModelScope.launch { _snackbarEvents.emit("Enter a video, playlist, or Spotify URL first.") }
             return
         }
-        if (_uiState.value.engineState !is EngineState.Ready) {
+        val isSpotify = url.contains("open.spotify.com", ignoreCase = true) ||
+            url.startsWith("spotify:", ignoreCase = true)
+        if (!isSpotify && _uiState.value.engineState !is EngineState.Ready) {
             viewModelScope.launch { _snackbarEvents.emit("Extraction engine is still initializing.") }
             return
         }
@@ -137,11 +177,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isAnalyzing = true) }
             DownloadEngine.analyzeUrl(url)
                 .onSuccess { preview ->
+                    val isSpotifyPreview = preview.sourceType == MediaSourceType.SPOTIFY_TRACK ||
+                        preview.sourceType == MediaSourceType.SPOTIFY_ALBUM ||
+                        preview.sourceType == MediaSourceType.SPOTIFY_PLAYLIST
                     _uiState.update {
                         it.copy(
                             isAnalyzing = false,
                             preview = preview,
-                            downloadMode = if (preview.isPlaylist) DownloadMode.PLAYLIST else DownloadMode.SINGLE
+                            downloadMode = if (preview.isPlaylist) DownloadMode.PLAYLIST else DownloadMode.SINGLE,
+                            selectedCategory = if (isSpotifyPreview) MediaCategory.AUDIO else it.selectedCategory,
+                            selectedPreset = if (isSpotifyPreview && it.selectedPreset.category != MediaCategory.AUDIO) {
+                                OutputPreset.AUDIO_MP3_320
+                            } else {
+                                it.selectedPreset
+                            }
                         )
                     }
                 }
@@ -207,12 +256,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val config = DownloadRequestConfig(
             url = url,
-            title = state.preview?.title ?: "Media Download",
+            title = state.preview?.title ?: "Tubebify Download",
             mode = state.downloadMode,
             preset = state.selectedPreset,
             playlistStart = state.playlistStart.toIntOrNull(),
             playlistEnd = state.playlistEnd.toIntOrNull(),
-            useAria2c = state.useAria2c && (state.engineState.aria2cReady)
+            useAria2c = state.useAria2c && state.engineState.aria2cReady,
+            spotifyTracks = state.preview?.spotifyTracks.orEmpty()
         )
         DownloadForegroundService.startDownload(getApplication(), config)
     }
@@ -241,7 +291,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteFolder(folder: LibraryEntry.PlaylistFolder) {
         viewModelScope.launch {
             val ok = MediaStorage.deletePlaylistFolder(getApplication(), folder)
-            _snackbarEvents.emit(if (ok) "Deleted playlist folder ${folder.name}." else "Could not delete folder.")
+            _snackbarEvents.emit(if (ok) "Deleted folder ${folder.name}." else "Could not delete folder.")
             refreshLibrary()
         }
     }

@@ -3,6 +3,7 @@ package com.mediaconverter.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -51,7 +53,7 @@ import com.mediaconverter.app.ui.MainViewModel
 import com.mediaconverter.app.ui.screens.ConverterScreen
 import com.mediaconverter.app.ui.screens.LibraryScreen
 import com.mediaconverter.app.ui.screens.SettingsScreen
-import com.mediaconverter.app.ui.theme.MediaConverterTheme
+import com.mediaconverter.app.ui.theme.TubebifyTheme
 
 private enum class AppDestination(
     val route: String,
@@ -68,14 +70,15 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleSharedIntent(intent)
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
-            MediaConverterTheme(themePreference = state.themePreference) {
-                MediaConverterApp(viewModel = viewModel)
+            TubebifyTheme(themePreference = state.themePreference) {
+                TubebifyApp(viewModel = viewModel)
             }
         }
     }
@@ -95,7 +98,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun MediaConverterApp(viewModel: MainViewModel) {
+private fun TubebifyApp(viewModel: MainViewModel) {
     val context = LocalContext.current
     val navController = rememberNavController()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -228,6 +231,18 @@ private fun MediaConverterApp(viewModel: MainViewModel) {
                             notificationsGranted = notificationsGranted,
                             onUpdateEngine = viewModel::updateExtractionEngine,
                             onRetryEngine = viewModel::initializeEngine,
+                            onManifestUrlChange = viewModel::onManifestUrlChange,
+                            onCheckAppUpdates = viewModel::checkForAppUpdates,
+                            onDownloadAppUpdate = { url ->
+                                if (url.startsWith("https://", ignoreCase = true)) {
+                                    runCatching {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        context.startActivity(intent)
+                                    }
+                                }
+                            },
+                            onDismissAppUpdate = viewModel::dismissAppUpdateDialog,
                             onAria2cToggle = viewModel::setUseAria2c,
                             onThemeChange = viewModel::setThemePreference,
                             onRequestNotificationPermission = {

@@ -1,15 +1,29 @@
-name: Build Android APK
+name: Build & Release Tubebify APKs
 
 on:
   push:
     branches: [main, master]
+    tags: ["v*"]
     paths:
       - "android-project/**"
       - ".github/workflows/build-android-apk.yml"
   workflow_dispatch:
+    inputs:
+      build_type:
+        description: "Build type (release or debug)"
+        required: false
+        default: "release"
+      version_name:
+        description: "Override version name (e.g. 1.0.0)"
+        required: false
+        default: ""
+      changelog:
+        description: "Release notes shown in update.json & download page"
+        required: false
+        default: "Performance improvements and extraction engine updates."
 
 jobs:
-  build-debug-apk:
+  build-android:
     runs-on: ubuntu-latest
 
     steps:
@@ -39,13 +53,128 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Build Debug APK
-        working-directory: android-project
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Resolve version & signing mode
+        id: meta
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          ALIAS_NAME: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          # Derive version name from input, git tag (v1.2.3 -> 1.2.3), or default property
+          if [ -n "${{ inputs.version_name }}" ]; then
+            VNAME="${{ inputs.version_name }}"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VNAME="${GITHUB_REF#refs/tags/v}"
+          else
+            VNAME="$(grep '^VERSION_NAME=' android-project/gradle.properties | cut -d'=' -f2)"
+          fi
+          VCODE="$GITHUB_RUN_NUMBER"
+          echo "version_name=$VNAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VCODE" >> "$GITHUB_OUTPUT"
 
-      - name: Upload APK artifact
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$ALIAS_NAME" ] && [ -n "$KEY_PASS" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Decoding persistent release keystore from GitHub Secrets..."
+            echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/tubebify-release.jks"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "No release keystore secrets detected; building unsigned release APKs (and debug APK)."
+          fi
+
+      - name: Build Debug APKs (branch push without release tag)
+        if: steps.meta.outputs.signed != 'true' && github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/v')
+        working-directory: android-project
+        run: |
+          gradle assembleDebug --no-daemon --stacktrace \
+            -PVERSION_NAME="${{ steps.meta.outputs.version_name }}" \
+            -PVERSION_CODE="${{ steps.meta.outputs.version_code }}"
+
+      - name: Build R8 Release APKs (multi-ABI + universal)
+        if: steps.meta.outputs.signed == 'true' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        working-directory: android-project
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/tubebify-release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace \
+            -PVERSION_NAME="${{ steps.meta.outputs.version_name }}" \
+            -PVERSION_CODE="${{ steps.meta.outputs.version_code }}" \
+            -PALLOW_DEBUG_SIGNING="${{ steps.meta.outputs.signed != 'true' }}" \
+            -PAPP_ID="${{ vars.APP_ID || 'app.tubebify.media' }}" \
+            -PUPDATE_MANIFEST_URL="${{ vars.UPDATE_MANIFEST_URL || '' }}" \
+            -PDISTRIBUTION_BASE_URL="${{ vars.DISTRIBUTION_BASE_URL || '' }}"
+
+      - name: Generate SHA-256 checksums, update.json & static download portal
+        if: steps.meta.outputs.signed == 'true' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        env:
+          VNAME: ${{ steps.meta.outputs.version_name }}
+          VCODE: ${{ steps.meta.outputs.version_code }}
+          BASE_URL: ${{ vars.DISTRIBUTION_BASE_URL || 'https://YOUR-DOMAIN.EXAMPLE' }}
+          CHANGELOG: ${{ inputs.changelog || 'Performance improvements and extraction engine updates.' }}
+        run: |
+          mkdir -p dist-site/apks
+          cp android-project/distribution/index.html dist-site/index.html
+          cp android-project/app/build/outputs/apk/release/*.apk dist-site/apks/
+
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+
+          vname = os.environ["VNAME"]
+          vcode = int(os.environ["VCODE"]) * 10
+          base = os.environ["BASE_URL"].rstrip("/")
+          changelog = os.environ["CHANGELOG"]
+          apks_dir = pathlib.Path("dist-site/apks")
+
+          abi_map = {}
+          sha_lines = []
+          for apk in sorted(apks_dir.glob("*.apk")):
+              data = apk.read_bytes()
+              digest = hashlib.sha256(data).hexdigest()
+              sha_lines.append(f"{digest}  {apk.name}")
+              stem = apk.stem
+              abi = "universal"
+              for candidate in ["arm64-v8a", "armeabi-v7a", "x86_64", "x86", "universal"]:
+                  if stem.endswith(f"-{candidate}"):
+                      abi = candidate
+                      break
+              abi_map[abi] = {
+                  "fileName": apk.name,
+                  "url": f"{base}/apks/{apk.name}",
+                  "sizeBytes": len(data),
+                  "sha256": digest,
+              }
+
+          manifest = {
+              "appName": "Tubebify",
+              "versionCode": vcode,
+              "versionName": vname,
+              "minSdk": 24,
+              "changelog": changelog,
+              "apks": abi_map,
+          }
+          pathlib.Path("dist-site/update.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          pathlib.Path("dist-site/SHA256SUMS.txt").write_text("\n".join(sha_lines) + "\n")
+          PY
+
+      - name: Upload Debug APKs artifact
+        if: steps.meta.outputs.signed != 'true' && github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v4
         with:
-          name: MediaConverter-debug-apk
-          path: android-project/app/build/outputs/apk/debug/app-debug.apk
+          name: Tubebify-debug-apks
+          path: android-project/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Upload Release Portal Bundle (APKs + update.json + SHA256SUMS + Download Page)
+        if: steps.meta.outputs.signed == 'true' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tubebify-v${{ steps.meta.outputs.version_name }}-release-portal
+          path: dist-site/
+          if-no-files-found: error
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/tubebify-release.jks"
